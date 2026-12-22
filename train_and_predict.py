@@ -30,6 +30,7 @@ from typing import Dict, List, Optional, Tuple
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CSV = os.path.join(BASE_DIR, "raw_data.csv")
+OUT_CLEANED_CSV = os.path.join(BASE_DIR, "cleaned_data.csv")
 OUT_PRED_CSV = os.path.join(BASE_DIR, "hourly_predictions.csv")
 OUT_MODEL_JSON = os.path.join(BASE_DIR, "model_artifact.json")
 OUT_METRICS_JSON = os.path.join(BASE_DIR, "metrics_summary.json")
@@ -38,9 +39,47 @@ TARGET_COL = "FREE-ACID.PV"
 DEAD_COLS = {"FIC2905A.PV", "GA2901A-AI.PV", "GA2901A-SI.PV"}
 CLIP_ZERO_COLS = {"FIC2804.PV", "FIC2805.PV", "GD2801A-AI.PV"}
 LOW_FREQ_LAB_COLS = {"FILT-SPG.PV", "SLURRY-SPG.PV", "REACT-SOLIDS.PV"}
+REQUIRED_1MIN_COLS = ("FREE-ACID.PV", "PRODN-1.PV", "TOTAL-ROCK.PV", "FI2801.PV")
+INTERP_PROBE_COLS = ("PRODN-1.PV", "TOTAL-ROCK.PV", "FI2801.PV", "TI2802.PV", "LI2802.PV")
+
+# Cleaning thresholds (steady-state operating envelope)
+MIN_VALID_1MIN_PER_HOUR = 15
+MIN_PRODN_TPH = 15.0
+MIN_ROCK_TPH = 50.0
+MIN_SA_TPH = 20.0
+INTERP_LIN_RATIO_MAX = 0.08
+INTERP_MIN_SENSORS = 3
 
 GOOD_LOW = 1.7
 GOOD_HIGH = 2.5
+
+# Populated by load_hourly_dataset() for reporting & metrics_summary.json
+LAST_CLEANING_STATS: Dict[str, object] = {}
+
+
+def _to_float_safe(s: Optional[str]) -> Optional[float]:
+    if s is None:
+        return None
+    s = s.strip()
+    if not s or s.lower() in ("nan", "null", "none", "bad", "comm fail", "i/o timeout", "no data"):
+        return None
+    try:
+        v = float(s)
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _lin_ratio(vals: List[float]) -> float:
+    """Measure mean(|d2|)/mean(|d1|); exact linear interpolation yields ~0.0."""
+    if len(vals) < 10:
+        return 1.0
+    d1 = [abs(vals[i + 1] - vals[i]) for i in range(len(vals) - 1)]
+    d2 = [abs(vals[i + 2] - 2.0 * vals[i + 1] + vals[i]) for i in range(len(vals) - 2)]
+    m1 = sum(d1) / len(d1)
+    if m1 <= 1e-6:
+        return 0.0
+    return (sum(d2) / len(d2)) / m1
 
 
 def classify_free_acid(value: float) -> str:
@@ -124,43 +163,72 @@ def extract_xlsx_to_csv(xlsx_path: str, out_csv: str) -> str:
 
 def load_hourly_dataset(csv_path: str) -> Tuple[List[str], List[Dict[str, Optional[float]]], List[float], List[str]]:
     """
-    Load 1-minute CSV and aggregate to hourly rows.
+    Load 1-minute CSV, clean null/interpolated/shutdown/missing-lab periods,
+    aggregate to hourly rows, and add process residence-time lag features.
     Returns: (hours, feature_dicts, y_mean_list, feature_names)
     """
+    global LAST_CLEANING_STATS
     buckets: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
+    total_1min = 0
+    dropped_null_1min = 0
+
     with open(csv_path, newline="") as f:
         reader = csv.DictReader(f)
         all_cols = [c for c in reader.fieldnames if c != "Date" and c not in DEAD_COLS]
         sensor_cols = [c for c in all_cols if c != TARGET_COL]
         for row in reader:
-            dt_str = row["Date"].strip()
+            dt_str = (row.get("Date") or "").strip()
             if not dt_str:
+                continue
+            total_1min += 1
+            if any(_to_float_safe(row.get(c)) is None for c in REQUIRED_1MIN_COLS):
+                dropped_null_1min += 1
                 continue
             hr = dt_str[:13] + ":00:00"
             for c in all_cols:
-                s = row[c].strip()
-                if not s:
-                    continue
-                try:
-                    v = float(s)
-                except ValueError:
-                    continue
-                if math.isnan(v) or math.isinf(v):
+                v = _to_float_safe(row.get(c))
+                if v is None:
                     continue
                 if c in CLIP_ZERO_COLS and v < 0.0:
                     v = 0.0
                 buckets[hr][c].append(v)
 
     hours = sorted(buckets.keys())
+    valid_hours: List[str] = []
+    valid_dts: List[datetime.datetime] = []
     rows: List[Dict[str, Optional[float]]] = []
     targets: List[float] = []
 
-    for i, hr in enumerate(hours):
+    dropped_missing_lab = 0
+    dropped_interp = 0
+    dropped_shutdown = 0
+    hrs_since_change = 0.0
+
+    for hr in hours:
         b = buckets[hr]
         fa_vals = b.get(TARGET_COL, [])
-        if not fa_vals:
+        if len(fa_vals) < MIN_VALID_1MIN_PER_HOUR:
+            dropped_missing_lab += 1
             continue
+
+        # Remove linearly interpolated PI outage hours (mean|d2|/mean|d1| ~ 0)
+        lrs = [_lin_ratio(b[c]) for c in INTERP_PROBE_COLS if len(b.get(c, [])) >= 10]
+        if lrs and sum(1 for x in lrs if x < INTERP_LIN_RATIO_MAX) >= INTERP_MIN_SENSORS:
+            dropped_interp += 1
+            continue
+
+        prodn_vals = b.get("PRODN-1.PV", [])
+        rock_vals = b.get("TOTAL-ROCK.PV", [])
+        sa_vals = b.get("FI2801.PV", [])
+        prodn_m = (sum(prodn_vals) / len(prodn_vals)) if prodn_vals else 0.0
+        rock_m = (sum(rock_vals) / len(rock_vals)) if rock_vals else 0.0
+        sa_m = (sum(sa_vals) / len(sa_vals)) if sa_vals else 0.0
+        if prodn_m < MIN_PRODN_TPH or rock_m < MIN_ROCK_TPH or sa_m < MIN_SA_TPH:
+            dropped_shutdown += 1
+            continue
+
         y = sum(fa_vals) / len(fa_vals)
+        cur_dt = datetime.datetime.strptime(hr, "%Y-%m-%d %H:%M:%S")
         feat: Dict[str, Optional[float]] = {}
         for c in sensor_cols:
             vals = b.get(c, [])
@@ -230,28 +298,65 @@ def load_hourly_dataset(csv_path: str) -> Tuple[List[str], List[Dict[str, Option
         feat["temp_reactor_mean"] = (sum(temp_vals) / len(temp_vals)) if temp_vals else None
         feat["temp_reactor_spread"] = (max(temp_vals) - min(temp_vals)) if len(temp_vals) >= 2 else 0.0
 
-        # Plant slowdown/trip indicator
+        # Plant slowdown/trip indicator (all cleaned hours are steady-state >= 15 TPH)
         feat["low_throughput_flag"] = 1.0 if (prodn is not None and prodn < 15.0) else 0.0
 
         # Volatility feature for throughput (captures feed trips within hour)
-        prodn_vals = b.get("PRODN-1.PV", [])
         feat["prodn_std"] = statistics.pstdev(prodn_vals) if len(prodn_vals) > 1 else 0.0
 
-        # Lagged target features (for forecasting mode)
-        feat["free_acid_lag1"] = targets[-1] if len(targets) >= 1 else None
-        feat["free_acid_lag2"] = targets[-2] if len(targets) >= 2 else None
-        feat["free_acid_diff1"] = (targets[-1] - targets[-2]) if len(targets) >= 2 else 0.0
+        # 4) Process residence-time lag features (only across consecutive <=2h gaps)
+        gap1_ok = bool(valid_dts) and ((cur_dt - valid_dts[-1]).total_seconds() <= 7200)
+        gap2_ok = len(valid_dts) >= 2 and ((cur_dt - valid_dts[-2]).total_seconds() <= 10800)
 
+        feat["sa_to_rock_dev_lag1"] = rows[-1].get("sa_to_rock_deviation") if gap1_ok else None
+        feat["sa_to_rock_dev_lag2"] = rows[-2].get("sa_to_rock_deviation") if gap2_ok else None
+        feat["acid_to_rock_ratio_lag1"] = rows[-1].get("acid_to_rock_ratio") if gap1_ok else None
+        roll_vals = [v for v in (
+            feat.get("acid_to_rock_ratio"),
+            feat["acid_to_rock_ratio_lag1"],
+            rows[-2].get("acid_to_rock_ratio") if gap2_ok else None,
+        ) if v is not None]
+        feat["acid_to_rock_ratio_roll3"] = (sum(roll_vals) / len(roll_vals)) if roll_vals else None
+        feat["temp_reactor_mean_lag1"] = rows[-1].get("temp_reactor_mean") if gap1_ok else None
+        feat["LI2802_lag1"] = rows[-1].get("LI2802.PV") if gap1_ok else None
+
+        # 5) Target lab lag & staleness features (for Mode B forecasting)
+        if gap1_ok and targets:
+            if abs(targets[-1] - (targets[-2] if len(targets) >= 2 else targets[-1])) <= 0.005:
+                hrs_since_change += 1.0
+            else:
+                hrs_since_change = 1.0
+        else:
+            hrs_since_change = 0.0
+        feat["hours_since_fa_change"] = hrs_since_change
+        feat["free_acid_lag1"] = targets[-1] if (gap1_ok and len(targets) >= 1) else None
+        feat["free_acid_lag2"] = targets[-2] if (gap2_ok and len(targets) >= 2) else None
+        feat["free_acid_diff1"] = (
+            (targets[-1] - targets[-2]) if (gap1_ok and gap2_ok and len(targets) >= 2) else 0.0
+        )
+
+        valid_hours.append(hr)
+        valid_dts.append(cur_dt)
         rows.append(feat)
         targets.append(y)
 
-    # Keep only hours with complete rows aligned with `targets`
-    valid_hours = []
-    idx = 0
-    for hr in hours:
-        if buckets[hr].get(TARGET_COL):
-            valid_hours.append(hr)
-            idx += 1
+    LAST_CLEANING_STATS = {
+        "raw_1min_rows": total_1min,
+        "dropped_null_1min_rows": dropped_null_1min,
+        "kept_1min_rows": total_1min - dropped_null_1min,
+        "raw_hours": len(hours),
+        "dropped_missing_lab_hours": dropped_missing_lab,
+        "dropped_interpolated_hours": dropped_interp,
+        "dropped_shutdown_hours": dropped_shutdown,
+        "cleaned_hours": len(valid_hours),
+        "filters": {
+            "min_valid_1min_per_hour": MIN_VALID_1MIN_PER_HOUR,
+            "min_prodn_tph": MIN_PRODN_TPH,
+            "min_rock_tph": MIN_ROCK_TPH,
+            "min_sa_tph": MIN_SA_TPH,
+            "interp_lin_ratio_max": INTERP_LIN_RATIO_MAX,
+        },
+    }
 
     feature_names = list(rows[0].keys())
     return valid_hours, rows, targets, feature_names
@@ -964,7 +1069,15 @@ def main() -> None:
         rows_1min = max(0, sum(1 for line in f if line.strip()) - 1)
 
     hours, rows, y, all_features = load_hourly_dataset(csv_path)
-    print(f"Loaded {rows_1min} 1-min rows -> {len(hours)} hourly buckets: {hours[0]} to {hours[-1]}")
+    cs = LAST_CLEANING_STATS
+    print(f"Loaded {rows_1min} 1-min rows (dropped {cs.get('dropped_null_1min_rows', 0)} null rows -> {cs.get('kept_1min_rows', rows_1min)} kept)")
+    print(
+        f"Hourly cleaning: {cs.get('raw_hours', len(hours))} raw -> dropped "
+        f"{cs.get('dropped_missing_lab_hours', 0)} missing-lab, "
+        f"{cs.get('dropped_interpolated_hours', 0)} interpolated, "
+        f"{cs.get('dropped_shutdown_hours', 0)} shutdown/low-load "
+        f"-> {len(hours)} clean steady-state hours: {hours[0]} to {hours[-1]}"
+    )
     n_good = sum(1 for v in y if classify_free_acid(v) == "GOOD")
     n_low = sum(1 for v in y if v < 1.7)
     n_high = sum(1 for v in y if v > 2.5)
@@ -972,8 +1085,21 @@ def main() -> None:
     print(f"Class balance (GOOD=[1.7,2.5]): GOOD={n_good} ({100*n_good/len(y):.1f}%), BAD={len(y)-n_good} ({100*(len(y)-n_good)/len(y):.1f}%)")
     print(f"Values < 1.7: {n_low}, Values > 2.5: {n_high}")
 
-    # Mode A: Soft-Sensor (no lagged target — purely from process + lab features)
-    lag_cols = {"free_acid_lag1", "free_acid_lag2", "free_acid_diff1"}
+    # Save cleaned hourly dataset for inspection & download
+    with open(OUT_CLEANED_CSV, "w", newline="") as f:
+        fieldnames = ["hour", TARGET_COL, "status"] + all_features
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for hr, feat, yi in zip(hours, rows, y):
+            out_row = {"hour": hr, TARGET_COL: round(yi, 5), "status": classify_free_acid(yi)}
+            for fn in all_features:
+                v = feat.get(fn)
+                out_row[fn] = round(v, 5) if isinstance(v, float) else ("" if v is None else v)
+            writer.writerow(out_row)
+    print(f"Saved cleaned hourly dataset -> {OUT_CLEANED_CSV}")
+
+    # Mode A: Soft-Sensor (no lagged target — purely from process + lab + process-lag features)
+    lag_cols = {"free_acid_lag1", "free_acid_lag2", "free_acid_diff1", "hours_since_fa_change"}
     soft_feats = [f for f in all_features if f not in lag_cols]
     X_soft = [[r[f] for f in soft_feats] for r in rows]
     soft_res, soft_records = evaluate_time_series(
@@ -1052,6 +1178,7 @@ def main() -> None:
             "good_hours": n_good,
             "low_hours": n_low,
             "high_hours": n_high,
+            "cleaning": LAST_CLEANING_STATS,
         },
         "process_context": {
             "pa_price_per_mt_inr": 150000,

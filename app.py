@@ -64,6 +64,12 @@ FILE_CATALOG: List[Dict[str, str]] = [
         "previewable": "csv",
     },
     {
+        "name": "cleaned_data.csv",
+        "category": "Cleaned Data",
+        "description": "Steady-state cleaned hourly dataset (nulls, shutdowns, missing labs & interpolated outages removed + lag features).",
+        "previewable": "csv",
+    },
+    {
         "name": "README.md",
         "category": "Docs",
         "description": "Project documentation, preprocessing rules, usage instructions, and limitations.",
