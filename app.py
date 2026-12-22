@@ -60,7 +60,7 @@ FILE_CATALOG: List[Dict[str, str]] = [
     {
         "name": "raw_data.csv",
         "category": "Dataset",
-        "description": "Merged 1-minute PI sensor dataset (2024-08-27 to 2024-09-15, 28,800 rows).",
+        "description": "Merged 1-minute PI sensor dataset (2024-08-27 to 2024-09-30, 50,400 rows).",
         "previewable": "csv",
     },
     {
