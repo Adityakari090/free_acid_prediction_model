@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PAP-02 Free Acid Prediction &amp; Monitoring</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">FA</div>
+        <div>
+          <div class="brand-title">PAP-02 Free Acid</div>
+          <div class="brand-sub">Hourly ML Predictor</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" role="tablist">
+        <button class="nav-btn active" data-tab="overview">
+          <span class="nav-dot"></span>Overview Dashboard
+        </button>
+        <button class="nav-btn" data-tab="predict">
+          <span class="nav-dot"></span>Live Predictor
+        </button>
+        <button class="nav-btn" data-tab="hourly">
+          <span class="nav-dot"></span>Hourly Predictions
+        </button>
+        <button class="nav-btn" data-tab="metrics">
+          <span class="nav-dot"></span>Models &amp; Metrics
+        </button>
+        <button class="nav-btn" data-tab="files">
+          <span class="nav-dot"></span>Files &amp; Artifacts
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="spec-pill">
+          <div class="spec-label">Target Rule</div>
+          <div class="spec-val"><span class="badge badge-good">GOOD</span> 1.7 – 2.5</div>
+          <div class="spec-val"><span class="badge badge-bad">BAD</span> &lt; 1.7 or &gt; 2.5</div>
+        </div>
+        <button id="retrainBtn" class="btn btn-outline btn-full">Re-run Pipeline</button>
+        <div id="retrainStatus" class="retrain-status"></div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Overview Dashboard</h1>
+          <p id="pageSubtitle" class="subtitle">Coromandel International Ltd. Vizag PAP-02 Reactor-1 · 120 Hourly Buckets</p>
+        </div>
+        <div class="topbar-meta">
+          <span class="meta-chip" id="dateRangeChip">2024-08-27 → 2024-08-31</span>
+          <span class="meta-chip chip-accent" id="testHoursChip">84 CV Test Hours</span>
+        </div>
+      </header>
+
+      <!-- TAB 1: Overview -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Best RMSE (Blend)</div>
+            <div class="kpi-value" id="kpiRmse">—</div>
+            <div class="kpi-sub">Blend_Pers_ResRF</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Best R² Score</div>
+            <div class="kpi-value" id="kpiR2">—</div>
+            <div class="kpi-sub">Chronological CV</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Lowest MAE</div>
+            <div class="kpi-value" id="kpiMae">—</div>
+            <div class="kpi-sub">Persistence_Lag1</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">GOOD/BAD Accuracy</div>
+            <div class="kpi-value" id="kpiAcc">—</div>
+            <div class="kpi-sub" id="kpiF1">GOOD F1: —</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Dataset Balance</div>
+            <div class="kpi-value" id="kpiGoodHours">—</div>
+            <div class="kpi-sub" id="kpiTotalHours">GOOD / total hours</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Hourly Actual vs Predicted Free Acid (84 Test Hours)</h2>
+              <p class="card-desc">Shaded green band marks the GOOD operating window [1.7, 2.5]. Hover any point to inspect exact values.</p>
+            </div>
+            <div class="legend">
+              <span class="leg-item"><i style="background:#38bdf8"></i>Actual</span>
+              <span class="leg-item"><i style="background:#f59e0b"></i>Best (Residual RF)</span>
+              <span class="leg-item"><i style="background:#a78bfa"></i>Persistence Lag1</span>
+              <span class="leg-item"><i style="background:#34d399"></i>Ridge α=250</span>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg id="forecastChart" viewBox="0 0 960 320" preserveAspectRatio="none"></svg>
+            <div id="chartTooltip" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h2>Top 10 Soft-Sensor Feature Importances</h2>
+            <p class="card-desc">Random Forest importance ranking without target lag features.</p>
+            <div id="overviewImportance" class="bar-list"></div>
+          </div>
+          <div class="card">
+            <h2>Dataset &amp; Model Limitations</h2>
+            <div class="callout-list">
+              <div class="callout callout-info">
+                <strong>Preprocessing Applied:</strong> Dropped 3 dead PI tags (<code>FIC2905A.PV</code>, <code>GA2901A-AI.PV</code>, <code>GA2901A-SI.PV</code>), clipped zero-drift negatives on 3 tags, and applied ±3.5 z-score clipping.
+              </div>
+              <div class="callout callout-warn">
+                <strong>Short History &amp; Imbalance:</strong> Only 5 days (120 hours) with 10 GOOD hours (8.3%) and 0 hours below 1.7. The &lt;1.7 failure boundary cannot yet be learned reliably.
+              </div>
+              <div class="callout callout-info">
+                <strong>Step-and-Hold Lab Target:</strong> <code>FREE-ACID.PV</code> updates every 1–3 hours, which is why lagged and residual models outperform sensor-only soft sensors.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Live Predictor -->
+      <section id="tab-predict" class="tab-panel">
+        <div class="predict-layout">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Input Hourly Sensor Values</h2>
+                <p class="card-desc">Enter key readings below (blank fields auto-fill with training medians). Click a preset to load a real plant hour.</p>
+              </div>
+            </div>
+
+            <div class="preset-row" id="presetRow"></div>
+
+            <form id="predictForm">
+              <div class="form-section-title">Forecast Context (Target Lag)</div>
+              <div class="form-grid" id="lagInputs"></div>
+
+              <div class="form-section-title">Primary Process &amp; Lab Sensors</div>
+              <div class="form-grid" id="primaryInputs"></div>
+
+              <details class="extra-sensors">
+                <summary>All Remaining Reactor &amp; Filter Sensor Tags (20 optional fields)</summary>
+                <div class="form-grid" id="secondaryInputs"></div>
+              </details>
+
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Predict Hourly Free Acid</button>
+                <button type="button" id="resetMediansBtn" class="btn btn-outline">Fill Training Medians</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="predict-side">
+            <div class="card result-card">
+              <div class="card-header">
+                <h2>Prediction Result</h2>
+                <span id="predStatusBadge" class="badge badge-neutral">READY</span>
+              </div>
+              <div class="pred-hero">
+                <div class="pred-number" id="predValue">—</div>
+                <div class="pred-reason" id="predReason">Submit inputs to compute hourly Free Acid prediction.</div>
+              </div>
+
+              <div class="gauge-wrap">
+                <div class="gauge-bar">
+                  <div class="gauge-bad-left"></div>
+                  <div class="gauge-good"></div>
+                  <div class="gauge-bad-right"></div>
+                  <div id="gaugeMarker" class="gauge-marker hidden"></div>
+                </div>
+                <div class="gauge-labels">
+                  <span>1.2</span>
+                  <span>1.7 (GOOD Low)</span>
+                  <span>2.5 (GOOD High)</span>
+                  <span>3.2</span>
+                </div>
+              </div>
+
+              <div class="mini-models" id="miniModels"></div>
+            </div>
+
+            <div class="card">
+              <h3>Engineered Process Ratios</h3>
+              <div id="engineeredBox" class="kv-grid"></div>
+            </div>
+
+            <div class="card">
+              <h3>Top Feature Contributions (Ridge α=50)</h3>
+              <div id="contribBox" class="bar-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Hourly Predictions Table -->
+      <section id="tab-hourly" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Out-of-Fold Hourly Predictions (84 Hours)</h2>
+              <p class="card-desc">Chronological expanding-window test predictions from <code>hourly_predictions.csv</code>.</p>
+            </div>
+            <div class="table-controls">
+              <input type="text" id="predSearch" class="input" placeholder="Search timestamp (e.g. 2024-08-29)..." />
+              <select id="predFilter" class="input">
+                <option value="ALL">All Hours</option>
+                <option value="GOOD">Actual GOOD</option>
+                <option value="BAD">Actual BAD</option>
+                <option value="MISMATCH">Misclassified Only</option>
+              </select>
+              <a class="btn btn-outline" href="/api/file/hourly_predictions.csv?download=1">Download CSV</a>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Hour</th>
+                  <th>Actual FA</th>
+                  <th>Actual Status</th>
+                  <th>Persistence</th>
+                  <th>Ridge α=250</th>
+                  <th>Random Forest</th>
+                  <th>Best Pred</th>
+                  <th>Pred Status</th>
+                  <th>Abs Error</th>
+                </tr>
+              </thead>
+              <tbody id="hourlyTableBody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot" id="hourlyTableFoot"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Models & Metrics -->
+      <section id="tab-metrics" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Mode B: 1-Hour Forecasting (Process Sensors + Lagged Free Acid)</h2>
+              <p class="card-desc">Best models combine lagged Free Acid with process sensor deltas.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="modeBTable"></table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Mode A: Soft-Sensor (Process Sensors Only, No Target Lag)</h2>
+              <p class="card-desc">Purely sensor-driven prediction without historical Free Acid.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="modeATable"></table>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h2>RMSE Comparison (Lower is Better)</h2>
+            <div id="rmseBars" class="bar-list"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Confusion Matrix Inspector</h2>
+              <select id="cmModelSelect" class="input"></select>
+            </div>
+            <div id="cmGrid" class="cm-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: Files & Artifacts -->
+      <section id="tab-files" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Project Files &amp; Model Artifacts</h2>
+              <p class="card-desc">Every script, dataset, metric summary, artifact, doc, and source Excel file in this workspace.</p>
+            </div>
+          </div>
+          <div class="files-grid" id="filesGrid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- File Preview Modal -->
+  <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-box">
+      <div class="modal-head">
+        <div>
+          <h3 id="modalTitle">File Preview</h3>
+          <span id="modalMeta" class="card-desc"></span>
+        </div>
+        <div class="modal-actions">
+          <a id="modalDownload" class="btn btn-primary btn-sm" href="#">Download</a>
+          <button id="modalClose" class="btn btn-outline btn-sm">Close</button>
+        </div>
+      </div>
+      <pre id="modalContent" class="modal-code"></pre>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

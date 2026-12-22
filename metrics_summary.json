@@ -1,0 +1,158 @@
+{
+  "dataset": {
+    "rows_1min": 7200,
+    "hours": 120,
+    "range": [
+      "2024-08-27 00:00:00",
+      "2024-08-31 23:00:00"
+    ],
+    "good_hours": 10
+  },
+  "mode_a_soft_sensor": {
+    "Persistence_Lag1": {
+      "MAE": 0.046436102380121684,
+      "RMSE": 0.08240858113842398,
+      "R2": 0.8202032455768409,
+      "Accuracy": 0.9523809523809523,
+      "GOOD_Precision": 0.7142857142857143,
+      "GOOD_Recall": 0.7142857142857143,
+      "GOOD_F1": 0.7142857142857143,
+      "TP_GOOD": 5,
+      "FP_GOOD": 2,
+      "TN_BAD": 75,
+      "FN_GOOD": 2
+    },
+    "Ridge_alpha100": {
+      "MAE": 0.13706826267195207,
+      "RMSE": 0.19242183470540963,
+      "R2": 0.019730078968358877,
+      "Accuracy": 0.9166666666666666,
+      "GOOD_Precision": 0.0,
+      "GOOD_Recall": 0.0,
+      "GOOD_F1": 0.0,
+      "TP_GOOD": 0,
+      "FP_GOOD": 0,
+      "TN_BAD": 77,
+      "FN_GOOD": 7
+    },
+    "Ridge_alpha250": {
+      "MAE": 0.136722253007119,
+      "RMSE": 0.186663781872523,
+      "R2": 0.07751971061619245,
+      "Accuracy": 0.9166666666666666,
+      "GOOD_Precision": 0.0,
+      "GOOD_Recall": 0.0,
+      "GOOD_F1": 0.0,
+      "TP_GOOD": 0,
+      "FP_GOOD": 0,
+      "TN_BAD": 77,
+      "FN_GOOD": 7
+    },
+    "RandomForest": {
+      "MAE": 0.1355034465101916,
+      "RMSE": 0.18640095401528578,
+      "R2": 0.08011563816768907,
+      "Accuracy": 0.9285714285714286,
+      "GOOD_Precision": 1.0,
+      "GOOD_Recall": 0.14285714285714285,
+      "GOOD_F1": 0.25,
+      "TP_GOOD": 1,
+      "FP_GOOD": 0,
+      "TN_BAD": 77,
+      "FN_GOOD": 6
+    }
+  },
+  "mode_b_forecasting": {
+    "Persistence_Lag1": {
+      "MAE": 0.046436102380121684,
+      "RMSE": 0.08240858113842398,
+      "R2": 0.8202032455768409,
+      "Accuracy": 0.9523809523809523,
+      "GOOD_Precision": 0.7142857142857143,
+      "GOOD_Recall": 0.7142857142857143,
+      "GOOD_F1": 0.7142857142857143,
+      "TP_GOOD": 5,
+      "FP_GOOD": 2,
+      "TN_BAD": 75,
+      "FN_GOOD": 2
+    },
+    "Ridge_alpha100": {
+      "MAE": 0.10546748179475446,
+      "RMSE": 0.1484254937195103,
+      "R2": 0.41675103236790356,
+      "Accuracy": 0.9166666666666666,
+      "GOOD_Precision": 0.0,
+      "GOOD_Recall": 0.0,
+      "GOOD_F1": 0.0,
+      "TP_GOOD": 0,
+      "FP_GOOD": 0,
+      "TN_BAD": 77,
+      "FN_GOOD": 7
+    },
+    "Ridge_alpha250": {
+      "MAE": 0.11558633052150973,
+      "RMSE": 0.1580379994581416,
+      "R2": 0.33875862354408814,
+      "Accuracy": 0.9166666666666666,
+      "GOOD_Precision": 0.0,
+      "GOOD_Recall": 0.0,
+      "GOOD_F1": 0.0,
+      "TP_GOOD": 0,
+      "FP_GOOD": 0,
+      "TN_BAD": 77,
+      "FN_GOOD": 7
+    },
+    "RandomForest": {
+      "MAE": 0.09445239205695424,
+      "RMSE": 0.13107897914975067,
+      "R2": 0.5451134717427921,
+      "Accuracy": 0.9166666666666666,
+      "GOOD_Precision": 0.0,
+      "GOOD_Recall": 0.0,
+      "GOOD_F1": 0.0,
+      "TP_GOOD": 0,
+      "FP_GOOD": 0,
+      "TN_BAD": 77,
+      "FN_GOOD": 7
+    },
+    "Residual_Ridge_a250": {
+      "MAE": 0.05235164497124473,
+      "RMSE": 0.08176769625642029,
+      "R2": 0.8229889010694641,
+      "Accuracy": 0.9404761904761905,
+      "GOOD_Precision": 0.6666666666666666,
+      "GOOD_Recall": 0.5714285714285714,
+      "GOOD_F1": 0.6153846153846153,
+      "TP_GOOD": 4,
+      "FP_GOOD": 2,
+      "TN_BAD": 75,
+      "FN_GOOD": 3
+    },
+    "Residual_RF": {
+      "MAE": 0.05285619055871975,
+      "RMSE": 0.08396443770155217,
+      "R2": 0.8133501083615519,
+      "Accuracy": 0.9285714285714286,
+      "GOOD_Precision": 0.5714285714285714,
+      "GOOD_Recall": 0.5714285714285714,
+      "GOOD_F1": 0.5714285714285714,
+      "TP_GOOD": 4,
+      "FP_GOOD": 3,
+      "TN_BAD": 74,
+      "FN_GOOD": 3
+    },
+    "Blend_Pers_ResRF": {
+      "MAE": 0.0481445273941013,
+      "RMSE": 0.08138090682776511,
+      "R2": 0.8246595874404798,
+      "Accuracy": 0.9523809523809523,
+      "GOOD_Precision": 0.7142857142857143,
+      "GOOD_Recall": 0.7142857142857143,
+      "GOOD_F1": 0.7142857142857143,
+      "TP_GOOD": 5,
+      "FP_GOOD": 2,
+      "TN_BAD": 75,
+      "FN_GOOD": 2
+    }
+  }
+}
