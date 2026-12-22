@@ -226,12 +226,12 @@ function renderForecastChart() {
       <text x="${xPos(i)}" y="${H - 12}" text-anchor="middle" fill="#8fa0b8" font-size="10.5" font-family="ui-monospace,monospace">${data[i].hour.slice(5, 16)}</text>`
       )
       .join("")}
-    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="#34d399" stroke-width="1.6" opacity="0.8" />
-    <path d="${pathFor("pred_persistence")}" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.85" />
-    <path d="${pathFor("pred_best")}" fill="none" stroke="#f59e0b" stroke-width="2" />
-    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="#38bdf8" stroke-width="2.2" />
+    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="#34d399" stroke-width="1.6" opacity="0.82" />
+    <path d="${pathFor("pred_persistence")}" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.88" />
+    <path d="${pathFor("pred_best")}" fill="none" stroke="#fbbf24" stroke-width="2.1" />
+    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="#2dd4bf" stroke-width="2.3" />
     <line id="hoverLine" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="rgba(255,255,255,0.35)" stroke-dasharray="3 3" visibility="hidden" />
-    <circle id="hoverDot" cx="0" cy="0" r="4.5" fill="#38bdf8" stroke="#0b1120" stroke-width="2" visibility="hidden" />
+    <circle id="hoverDot" cx="0" cy="0" r="4.5" fill="#2dd4bf" stroke="#070812" stroke-width="2" visibility="hidden" />
     <rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" id="chartHit" />
   `;
 
