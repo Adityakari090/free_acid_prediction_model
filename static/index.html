@@ -18,25 +18,35 @@
         </div>
       </div>
 
+      <div class="nav-section-label">Navigation</div>
       <nav class="nav-list" role="tablist">
         <button class="nav-btn active" data-tab="overview">
-          <span class="nav-dot"></span>Overview Dashboard
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          Overview Dashboard
         </button>
         <button class="nav-btn" data-tab="predict">
-          <span class="nav-dot"></span>Live Predictor
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+          Live Predictor
         </button>
         <button class="nav-btn" data-tab="hourly">
-          <span class="nav-dot"></span>Hourly Predictions
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          Hourly Predictions
         </button>
         <button class="nav-btn" data-tab="metrics">
-          <span class="nav-dot"></span>Models &amp; Metrics
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+          Models &amp; Metrics
         </button>
         <button class="nav-btn" data-tab="files">
-          <span class="nav-dot"></span>Files &amp; Artifacts
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+          Files &amp; Artifacts
         </button>
       </nav>
 
       <div class="sidebar-footer">
+        <div class="live-indicator">
+          <span class="pulse-dot"></span>
+          <span>Live · PAP-02 Model Ready</span>
+        </div>
         <div class="spec-pill">
           <div class="spec-label">Target Rule</div>
           <div class="spec-val"><span class="badge badge-good">GOOD</span> 1.7 – 2.5</div>
@@ -65,9 +75,9 @@
       <section id="tab-overview" class="tab-panel active">
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-label">Best RMSE (Blend)</div>
+            <div class="kpi-label">Best RMSE</div>
             <div class="kpi-value" id="kpiRmse">—</div>
-            <div class="kpi-sub">Blend_Pers_ResRF</div>
+            <div class="kpi-sub" id="kpiRmseSub">—</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Best R² Score</div>
@@ -77,7 +87,7 @@
           <div class="kpi-card">
             <div class="kpi-label">Lowest MAE</div>
             <div class="kpi-value" id="kpiMae">—</div>
-            <div class="kpi-sub">Persistence_Lag1</div>
+            <div class="kpi-sub" id="kpiMaeSub">—</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">GOOD/BAD Accuracy</div>
@@ -169,7 +179,7 @@
             </div>
             <div class="legend">
               <span class="leg-item"><i style="background:#38bdf8"></i>Actual</span>
-              <span class="leg-item"><i style="background:#f59e0b"></i>Best (Residual RF)</span>
+              <span class="leg-item"><i style="background:#f59e0b"></i>Best (Stacking Ensemble)</span>
               <span class="leg-item"><i style="background:#a78bfa"></i>Persistence Lag1</span>
               <span class="leg-item"><i style="background:#34d399"></i>Ridge α=250</span>
             </div>

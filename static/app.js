@@ -114,8 +114,13 @@ function renderOverview() {
   const metrics = STATE.overview.metrics || {};
   const ds = metrics.dataset || {};
   const modeB = metrics.mode_b_forecasting || {};
-  const blend = modeB.Blend_Pers_ResRF || {};
-  const pers = modeB.Persistence_Lag1 || {};
+  const entries = Object.entries(modeB).filter(([, m]) => m && typeof m.RMSE === "number");
+  const bestRmseEntry = entries.length ? entries.reduce((a, b) => (a[1].RMSE <= b[1].RMSE ? a : b)) : ["—", {}];
+  const bestMaeEntry = entries.length ? entries.reduce((a, b) => (a[1].MAE <= b[1].MAE ? a : b)) : ["—", {}];
+  const bestRmseName = bestRmseEntry[0];
+  const bestRmse = bestRmseEntry[1];
+  const bestMaeName = bestMaeEntry[0];
+  const bestMae = bestMaeEntry[1];
 
   document.getElementById("dateRangeChip").textContent =
     ds.range ? `${ds.range[0].slice(0, 10)} → ${ds.range[1].slice(0, 10)}` : "—";
@@ -143,11 +148,15 @@ function renderOverview() {
     limNote.innerHTML = `<strong>Merged Dataset Coverage:</strong> ${days} days (${ds.hours} hours, ${(ds.rows_1min || 0).toLocaleString()} 1-min rows) with <strong>${ds.good_hours} GOOD</strong> (${goodPct}%), <strong>${highH} HIGH (&gt;2.5)</strong>, and <strong>${lowH} LOW (&lt;1.7)</strong>. The &lt;1.7 under-dosed failure boundary still has very few examples.`;
   }
 
-  document.getElementById("kpiRmse").textContent = fmt(blend.RMSE, 4);
-  document.getElementById("kpiR2").textContent = fmt(blend.R2, 4);
-  document.getElementById("kpiMae").textContent = fmt(pers.MAE, 4);
-  document.getElementById("kpiAcc").textContent = blend.Accuracy != null ? `${(blend.Accuracy * 100).toFixed(1)}%` : "—";
-  document.getElementById("kpiF1").textContent = `GOOD F1: ${fmt(blend.GOOD_F1, 3)}`;
+  document.getElementById("kpiRmse").textContent = fmt(bestRmse.RMSE, 4);
+  const rmseSub = document.getElementById("kpiRmseSub");
+  if (rmseSub) rmseSub.textContent = bestRmseName;
+  document.getElementById("kpiR2").textContent = fmt(bestRmse.R2, 4);
+  document.getElementById("kpiMae").textContent = fmt(bestMae.MAE, 4);
+  const maeSub = document.getElementById("kpiMaeSub");
+  if (maeSub) maeSub.textContent = bestMaeName;
+  document.getElementById("kpiAcc").textContent = bestRmse.Accuracy != null ? `${(bestRmse.Accuracy * 100).toFixed(1)}%` : "—";
+  document.getElementById("kpiF1").textContent = `GOOD F1: ${fmt(bestRmse.GOOD_F1, 3)}`;
   document.getElementById("kpiGoodHours").textContent = `${ds.good_hours ?? "—"} / ${ds.hours ?? "—"}`;
   document.getElementById("kpiTotalHours").textContent = ds.hours ? `${((ds.good_hours / ds.hours) * 100).toFixed(1)}% GOOD hours` : "";
 

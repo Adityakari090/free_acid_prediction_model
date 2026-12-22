@@ -471,6 +471,297 @@ class RandomForestRegressor:
         ]
 
 
+class ElasticNetRegressor:
+    """Coordinate-descent ElasticNet (L1 + L2 regularized linear regression)."""
+
+    def __init__(self, alpha: float = 0.05, l1_ratio: float = 0.5, max_iter: int = 120) -> None:
+        self.alpha = alpha
+        self.l1_ratio = l1_ratio
+        self.max_iter = max_iter
+        self.intercept: float = 0.0
+        self.coef: List[float] = []
+
+    def fit(self, X: List[List[float]], y: List[float]) -> "ElasticNetRegressor":
+        n = len(X)
+        d = len(X[0])
+        self.intercept = sum(y) / n
+        yc = [yi - self.intercept for yi in y]
+        w = [0.0] * d
+        l1 = self.alpha * self.l1_ratio * n
+        l2 = self.alpha * (1.0 - self.l1_ratio) * n
+        col_sq = [sum(X[i][j] * X[i][j] for i in range(n)) for j in range(d)]
+        # Maintain residual r = yc - X w
+        r = yc[:]
+        for _ in range(self.max_iter):
+            max_delta = 0.0
+            for j in range(d):
+                denom = col_sq[j] + l2
+                if denom < 1e-12:
+                    continue
+                old_wj = w[j]
+                rho = 0.0
+                for i in range(n):
+                    xij = X[i][j]
+                    if xij != 0.0:
+                        rho += xij * (r[i] + xij * old_wj)
+                if rho > l1:
+                    new_wj = (rho - l1) / denom
+                elif rho < -l1:
+                    new_wj = (rho + l1) / denom
+                else:
+                    new_wj = 0.0
+                diff = new_wj - old_wj
+                if diff != 0.0:
+                    w[j] = new_wj
+                    for i in range(n):
+                        xij = X[i][j]
+                        if xij != 0.0:
+                            r[i] -= xij * diff
+                    if abs(diff) > max_delta:
+                        max_delta = abs(diff)
+            if max_delta < 1e-5:
+                break
+        self.coef = w
+        return self
+
+    def predict(self, X: List[List[float]]) -> List[float]:
+        return [self.intercept + sum(c * v for c, v in zip(self.coef, row)) for row in X]
+
+
+class KNNRegressor:
+    """Inverse-distance-weighted k-Nearest Neighbors regressor."""
+
+    def __init__(self, k: int = 9) -> None:
+        self.k = k
+        self.X_tr: List[List[float]] = []
+        self.y_tr: List[float] = []
+
+    def fit(self, X: List[List[float]], y: List[float]) -> "KNNRegressor":
+        self.X_tr = X
+        self.y_tr = y
+        return self
+
+    def predict(self, X: List[List[float]]) -> List[float]:
+        out: List[float] = []
+        k = min(self.k, len(self.X_tr))
+        for q in X:
+            dists = []
+            for xi, yi in zip(self.X_tr, self.y_tr):
+                d2 = sum((a - b) ** 2 for a, b in zip(q, xi))
+                dists.append((d2, yi))
+            dists.sort(key=lambda t: t[0])
+            num = 0.0
+            den = 0.0
+            for d2, yi in dists[:k]:
+                w = 1.0 / (math.sqrt(d2) + 1e-4)
+                num += w * yi
+                den += w
+            out.append(num / den if den > 0 else sum(self.y_tr) / len(self.y_tr))
+        return out
+
+
+class KernelRidgeRBF:
+    """RBF Kernel Ridge Regression (smooth nonlinear kernel method)."""
+
+    def __init__(self, alpha: float = 1.5, gamma: Optional[float] = None) -> None:
+        self.alpha = alpha
+        self.gamma = gamma
+        self.g: float = 0.03
+        self.y_mean: float = 0.0
+        self.X_tr: List[List[float]] = []
+        self.dual_coef: List[float] = []
+
+    def fit(self, X: List[List[float]], y: List[float]) -> "KernelRidgeRBF":
+        n = len(X)
+        d = len(X[0])
+        self.X_tr = X
+        self.y_mean = sum(y) / n
+        yc = [yi - self.y_mean for yi in y]
+        self.g = self.gamma if self.gamma is not None else (1.0 / max(1, d))
+        K = [[0.0] * n for _ in range(n)]
+        for i in range(n):
+            xi = X[i]
+            K[i][i] = 1.0 + self.alpha
+            for j in range(i + 1, n):
+                xj = X[j]
+                d2 = sum((a - b) ** 2 for a, b in zip(xi, xj))
+                v = math.exp(-self.g * d2)
+                K[i][j] = v
+                K[j][i] = v
+        self.dual_coef = solve_linear_system(K, yc)
+        return self
+
+    def predict(self, X: List[List[float]]) -> List[float]:
+        out: List[float] = []
+        g = self.g
+        for q in X:
+            s = self.y_mean
+            for xi, a in zip(self.X_tr, self.dual_coef):
+                d2 = sum((u - v) ** 2 for u, v in zip(q, xi))
+                s += a * math.exp(-g * d2)
+            out.append(s)
+        return out
+
+
+class ExtraTreesRegressor:
+    """Extremely Randomized Trees (random split thresholds, low variance)."""
+
+    def __init__(self, n_estimators: int = 50, max_depth: int = 5, min_samples_leaf: int = 3,
+                 max_features_ratio: float = 0.45, seed: int = 101) -> None:
+        self.n_estimators = n_estimators
+        self.max_depth = max_depth
+        self.min_samples_leaf = min_samples_leaf
+        self.max_features_ratio = max_features_ratio
+        self.seed = seed
+        self.trees: List[RegTreeNode] = []
+
+    def _build(self, X: List[List[float]], y: List[float], idxs: List[int],
+               depth: int, rng: random.Random, n_feat: int, k_feat: int) -> RegTreeNode:
+        ys = [y[i] for i in idxs]
+        node_val = sum(ys) / len(ys)
+        if depth >= self.max_depth or len(idxs) < 2 * self.min_samples_leaf:
+            return RegTreeNode(node_val)
+        parent_sse = _mse_sum(ys)
+        if parent_sse < 1e-10:
+            return RegTreeNode(node_val)
+        best_gain = 0.0
+        best_feat = -1
+        best_thresh = 0.0
+        best_left: List[int] = []
+        best_right: List[int] = []
+        for f in rng.sample(range(n_feat), k_feat):
+            fvals = [X[i][f] for i in idxs]
+            lo, hi = min(fvals), max(fvals)
+            if hi - lo < 1e-12:
+                continue
+            th = rng.uniform(lo, hi)
+            left = [i for i in idxs if X[i][f] <= th]
+            right = [i for i in idxs if X[i][f] > th]
+            if len(left) < self.min_samples_leaf or len(right) < self.min_samples_leaf:
+                continue
+            gain = parent_sse - (_mse_sum([y[i] for i in left]) + _mse_sum([y[i] for i in right]))
+            if gain > best_gain:
+                best_gain = gain
+                best_feat = f
+                best_thresh = th
+                best_left = left
+                best_right = right
+        if best_feat == -1:
+            return RegTreeNode(node_val)
+        return RegTreeNode(
+            value=node_val, feat=best_feat, thresh=best_thresh,
+            left=self._build(X, y, best_left, depth + 1, rng, n_feat, k_feat),
+            right=self._build(X, y, best_right, depth + 1, rng, n_feat, k_feat),
+        )
+
+    def fit(self, X: List[List[float]], y: List[float]) -> "ExtraTreesRegressor":
+        rng = random.Random(self.seed)
+        n = len(X)
+        n_feat = len(X[0])
+        k_feat = max(2, int(round(n_feat * self.max_features_ratio)))
+        all_idx = list(range(n))
+        self.trees = [self._build(X, y, all_idx, 0, rng, n_feat, k_feat) for _ in range(self.n_estimators)]
+        return self
+
+    def _pred_one(self, node: RegTreeNode, x: List[float]) -> float:
+        while node.feat != -1:
+            node = node.left if x[node.feat] <= node.thresh else node.right
+        return node.value
+
+    def predict(self, X: List[List[float]]) -> List[float]:
+        return [sum(self._pred_one(t, x) for t in self.trees) / len(self.trees) for x in X]
+
+
+class GradientBoostingRegressor:
+    """Sequential Gradient Boosted Regression Trees."""
+
+    def __init__(self, n_estimators: int = 40, learning_rate: float = 0.1,
+                 max_depth: int = 2, min_samples_leaf: int = 5,
+                 max_features_ratio: float = 0.5, seed: int = 202) -> None:
+        self.n_estimators = n_estimators
+        self.learning_rate = learning_rate
+        self.max_depth = max_depth
+        self.min_samples_leaf = min_samples_leaf
+        self.max_features_ratio = max_features_ratio
+        self.seed = seed
+        self.init_val: float = 0.0
+        self.trees: List[RegTreeNode] = []
+
+    def _build(self, X: List[List[float]], r: List[float], idxs: List[int],
+               depth: int, rng: random.Random, n_feat: int, k_feat: int) -> RegTreeNode:
+        rs = [r[i] for i in idxs]
+        node_val = sum(rs) / len(rs)
+        if depth >= self.max_depth or len(idxs) < 2 * self.min_samples_leaf:
+            return RegTreeNode(node_val)
+        parent_sse = _mse_sum(rs)
+        if parent_sse < 1e-10:
+            return RegTreeNode(node_val)
+        best_gain = 0.0
+        best_feat = -1
+        best_thresh = 0.0
+        best_left: List[int] = []
+        best_right: List[int] = []
+        for f in rng.sample(range(n_feat), k_feat):
+            vals = sorted(set(X[i][f] for i in idxs))
+            if len(vals) <= 1:
+                continue
+            if len(vals) > 9:
+                step = (len(vals) - 1) / 8.0
+                thresholds = [(vals[int(k * step)] + vals[int(k * step) + 1]) * 0.5 for k in range(8)]
+            else:
+                thresholds = [(vals[k] + vals[k + 1]) * 0.5 for k in range(len(vals) - 1)]
+            for th in thresholds:
+                left = [i for i in idxs if X[i][f] <= th]
+                right = [i for i in idxs if X[i][f] > th]
+                if len(left) < self.min_samples_leaf or len(right) < self.min_samples_leaf:
+                    continue
+                gain = parent_sse - (_mse_sum([r[i] for i in left]) + _mse_sum([r[i] for i in right]))
+                if gain > best_gain:
+                    best_gain = gain
+                    best_feat = f
+                    best_thresh = th
+                    best_left = left
+                    best_right = right
+        if best_feat == -1:
+            return RegTreeNode(node_val)
+        return RegTreeNode(
+            value=node_val, feat=best_feat, thresh=best_thresh,
+            left=self._build(X, r, best_left, depth + 1, rng, n_feat, k_feat),
+            right=self._build(X, r, best_right, depth + 1, rng, n_feat, k_feat),
+        )
+
+    def fit(self, X: List[List[float]], y: List[float]) -> "GradientBoostingRegressor":
+        rng = random.Random(self.seed)
+        n = len(X)
+        n_feat = len(X[0])
+        k_feat = max(3, int(round(n_feat * self.max_features_ratio)))
+        self.init_val = sum(y) / n
+        preds = [self.init_val] * n
+        all_idx = list(range(n))
+        self.trees = []
+        for _ in range(self.n_estimators):
+            resid = [y[i] - preds[i] for i in range(n)]
+            tree = self._build(X, resid, all_idx, 0, rng, n_feat, k_feat)
+            self.trees.append(tree)
+            for i in range(n):
+                preds[i] += self.learning_rate * self._pred_one(tree, X[i])
+        return self
+
+    def _pred_one(self, node: RegTreeNode, x: List[float]) -> float:
+        while node.feat != -1:
+            node = node.left if x[node.feat] <= node.thresh else node.right
+        return node.value
+
+    def predict(self, X: List[List[float]]) -> List[float]:
+        out: List[float] = []
+        for x in X:
+            v = self.init_val
+            for t in self.trees:
+                v += self.learning_rate * self._pred_one(t, x)
+            out.append(v)
+        return out
+
+
 # ---------------------------------------------------------------------------
 # Metrics
 # ---------------------------------------------------------------------------
@@ -535,12 +826,20 @@ def evaluate_time_series(
         "Persistence_Lag1": [],
         "Ridge_alpha100": [],
         "Ridge_alpha250": [],
+        "ElasticNet": [],
+        "KNN_Weighted_k9": [],
+        "KernelRidge_RBF": [],
+        "ExtraTrees": [],
+        "GradientBoosting": [],
         "RandomForest": [],
     }
     if include_residual:
         preds_map["Residual_Ridge_a250"] = []
         preds_map["Residual_RF"] = []
+        preds_map["Residual_ExtraTrees"] = []
+        preds_map["Residual_GBR"] = []
         preds_map["Blend_Pers_ResRF"] = []
+        preds_map["Stacking_Ensemble"] = []
 
     for train_end in range(start_train_size, n, step_size):
         test_end = min(train_end + step_size, n)
@@ -554,35 +853,65 @@ def evaluate_time_series(
         # 1. Persistence baseline (previous hour actual)
         p_pers = [y[i - 1] for i in range(train_end, test_end)]
 
-        # 2. Regularized Ridge (z-score clipped to guard against trip outliers)
+        # 2. Regularized linear models
         p_r100 = RidgeRegressor(alpha=100.0).fit(X_tr, y_tr).predict(X_te)
         p_r250 = RidgeRegressor(alpha=250.0).fit(X_tr, y_tr).predict(X_te)
+        p_enet = ElasticNetRegressor(alpha=0.05, l1_ratio=0.5).fit(X_tr, y_tr).predict(X_te)
 
-        # 3. Random Forest
-        rf = RandomForestRegressor(n_estimators=100, max_depth=4, min_samples_leaf=3, seed=42)
+        # 3. Distance & Kernel models
+        p_knn = KNNRegressor(k=9).fit(X_tr, y_tr).predict(X_te)
+        p_krr = KernelRidgeRBF(alpha=1.5).fit(X_tr, y_tr).predict(X_te)
+
+        # 4. Tree ensemble models
+        et = ExtraTreesRegressor(n_estimators=50, max_depth=5, min_samples_leaf=3, seed=101)
+        p_et = et.fit(X_tr, y_tr).predict(X_te)
+        gbr = GradientBoostingRegressor(n_estimators=40, learning_rate=0.1, max_depth=2, min_samples_leaf=5, seed=202)
+        p_gbr = gbr.fit(X_tr, y_tr).predict(X_te)
+        rf = RandomForestRegressor(n_estimators=80, max_depth=4, min_samples_leaf=3, seed=42)
         p_rf = rf.fit(X_tr, y_tr).predict(X_te)
 
         oof_idx.extend(range(train_end, test_end))
         preds_map["Persistence_Lag1"].extend(p_pers)
         preds_map["Ridge_alpha100"].extend(p_r100)
         preds_map["Ridge_alpha250"].extend(p_r250)
+        preds_map["ElasticNet"].extend(p_enet)
+        preds_map["KNN_Weighted_k9"].extend(p_knn)
+        preds_map["KernelRidge_RBF"].extend(p_krr)
+        preds_map["ExtraTrees"].extend(p_et)
+        preds_map["GradientBoosting"].extend(p_gbr)
         preds_map["RandomForest"].extend(p_rf)
 
         if include_residual:
             # Delta target: y_t - y_{t-1}, trained on indices 1..train_end-1
             X_tr_d = X_tr[1:]
             dy_tr = [y_tr[i] - y_tr[i - 1] for i in range(1, train_end)]
+
             dy_r = RidgeRegressor(alpha=250.0).fit(X_tr_d, dy_tr).predict(X_te)
             p_res_r = [y[train_end + k - 1] + dy_r[k] for k in range(test_end - train_end)]
 
-            rf_d = RandomForestRegressor(n_estimators=100, max_depth=3, min_samples_leaf=4, seed=42)
+            rf_d = RandomForestRegressor(n_estimators=80, max_depth=3, min_samples_leaf=4, seed=42)
             dy_rf = rf_d.fit(X_tr_d, dy_tr).predict(X_te)
             p_res_rf = [y[train_end + k - 1] + dy_rf[k] for k in range(test_end - train_end)]
 
+            et_d = ExtraTreesRegressor(n_estimators=50, max_depth=4, min_samples_leaf=4, seed=101)
+            dy_et = et_d.fit(X_tr_d, dy_tr).predict(X_te)
+            p_res_et = [y[train_end + k - 1] + dy_et[k] for k in range(test_end - train_end)]
+
+            gbr_d = GradientBoostingRegressor(n_estimators=35, learning_rate=0.08, max_depth=2, min_samples_leaf=5, seed=202)
+            dy_gbr = gbr_d.fit(X_tr_d, dy_tr).predict(X_te)
+            p_res_gbr = [y[train_end + k - 1] + dy_gbr[k] for k in range(test_end - train_end)]
+
             p_blend = [0.5 * p_pers[k] + 0.5 * p_res_rf[k] for k in range(test_end - train_end)]
+            p_stack = [
+                (p_res_r[k] + p_res_rf[k] + p_res_et[k] + p_res_gbr[k]) * 0.25
+                for k in range(test_end - train_end)
+            ]
             preds_map["Residual_Ridge_a250"].extend(p_res_r)
             preds_map["Residual_RF"].extend(p_res_rf)
+            preds_map["Residual_ExtraTrees"].extend(p_res_et)
+            preds_map["Residual_GBR"].extend(p_res_gbr)
             preds_map["Blend_Pers_ResRF"].extend(p_blend)
+            preds_map["Stacking_Ensemble"].extend(p_stack)
 
     y_oof = [y[i] for i in oof_idx]
     results: Dict[str, Dict[str, object]] = {}
@@ -599,7 +928,8 @@ def evaluate_time_series(
             f"{cm['TP_GOOD']}/{cm['FP_GOOD']}/{cm['TN_BAD']}/{cm['FN_GOOD']}"
         )
 
-    best_col = "Residual_RF" if include_residual else "RandomForest"
+    best_col = min(results.items(), key=lambda kv: kv[1]["RMSE"])[0]
+    print(f"  -> Best model by RMSE: {best_col} (RMSE={results[best_col]['RMSE']:.4f}, R2={results[best_col]['R2']:.4f})")
     records = []
     for k, i in enumerate(oof_idx):
         p_best = preds_map[best_col][k]
