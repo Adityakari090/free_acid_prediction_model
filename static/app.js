@@ -151,6 +151,8 @@ function renderOverview() {
   document.getElementById("kpiRmse").textContent = fmt(bestRmse.RMSE, 4);
   const rmseSub = document.getElementById("kpiRmseSub");
   if (rmseSub) rmseSub.textContent = bestRmseName;
+  const legendBest = document.getElementById("legendBestName");
+  if (legendBest) legendBest.textContent = `Best (${bestRmseName})`;
   document.getElementById("kpiR2").textContent = fmt(bestRmse.R2, 4);
   document.getElementById("kpiMae").textContent = fmt(bestMae.MAE, 4);
   const maeSub = document.getElementById("kpiMaeSub");
@@ -216,22 +218,22 @@ function renderForecastChart() {
     ${ticks
       .map(
         (t) => `
-      <line x1="${pad.left}" y1="${yPos(t)}" x2="${W - pad.right}" y2="${yPos(t)}" stroke="rgba(143,160,184,0.12)" />
-      <text x="${pad.left - 8}" y="${yPos(t) + 4}" text-anchor="end" fill="#8fa0b8" font-size="11" font-family="ui-monospace,monospace">${t.toFixed(1)}</text>`
+      <line x1="${pad.left}" y1="${yPos(t)}" x2="${W - pad.right}" y2="${yPos(t)}" stroke="rgba(240,176,72,0.10)" />
+      <text x="${pad.left - 8}" y="${yPos(t) + 4}" text-anchor="end" fill="#9a9080" font-size="11" font-family="ui-monospace,monospace">${t.toFixed(1)}</text>`
       )
       .join("")}
     ${xTicks
       .map(
         (i) => `
-      <text x="${xPos(i)}" y="${H - 12}" text-anchor="middle" fill="#8fa0b8" font-size="10.5" font-family="ui-monospace,monospace">${data[i].hour.slice(5, 16)}</text>`
+      <text x="${xPos(i)}" y="${H - 12}" text-anchor="middle" fill="#9a9080" font-size="10.5" font-family="ui-monospace,monospace">${data[i].hour.slice(5, 16)}</text>`
       )
       .join("")}
-    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="#34d399" stroke-width="1.6" opacity="0.82" />
-    <path d="${pathFor("pred_persistence")}" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.88" />
-    <path d="${pathFor("pred_best")}" fill="none" stroke="#fbbf24" stroke-width="2.1" />
-    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="#2dd4bf" stroke-width="2.3" />
-    <line id="hoverLine" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="rgba(255,255,255,0.35)" stroke-dasharray="3 3" visibility="hidden" />
-    <circle id="hoverDot" cx="0" cy="0" r="4.5" fill="#2dd4bf" stroke="#070812" stroke-width="2" visibility="hidden" />
+    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="#34d399" stroke-width="1.5" opacity="0.78" />
+    <path d="${pathFor("pred_persistence")}" fill="none" stroke="#a3947d" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.82" />
+    <path d="${pathFor("pred_best")}" fill="none" stroke="#e87840" stroke-width="2.1" />
+    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="#f0b048" stroke-width="2.3" />
+    <line id="hoverLine" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="rgba(240,176,72,0.45)" stroke-dasharray="3 3" visibility="hidden" />
+    <circle id="hoverDot" cx="0" cy="0" r="4.5" fill="#f0b048" stroke="#050505" stroke-width="2" visibility="hidden" />
     <rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" id="chartHit" />
   `;
 
@@ -256,12 +258,12 @@ function renderForecastChart() {
 
     tooltip.classList.remove("hidden");
     tooltip.innerHTML = `
-      <div style="color:#e5ecf6;font-weight:700;margin-bottom:4px">${d.hour}</div>
-      <div style="color:#38bdf8">Actual: ${d.actual_free_acid.toFixed(4)} (${d.actual_status})</div>
-      <div style="color:#f59e0b">Best:   ${d.pred_best.toFixed(4)} (${d.pred_status_best})</div>
-      <div style="color:#a78bfa">Lag1:   ${d.pred_persistence.toFixed(4)}</div>
+      <div style="color:#faf6ee;font-weight:700;margin-bottom:4px">${d.hour}</div>
+      <div style="color:#f0b048">Actual: ${d.actual_free_acid.toFixed(4)} (${d.actual_status})</div>
+      <div style="color:#e87840">Best:   ${d.pred_best.toFixed(4)} (${d.pred_status_best})</div>
+      <div style="color:#b8aa94">Lag1:   ${d.pred_persistence.toFixed(4)}</div>
       <div style="color:#34d399">Ridge:  ${d.pred_ridge250.toFixed(4)}</div>
-      <div style="color:#8fa0b8">AbsErr: ${d.abs_err_best.toFixed(4)}</div>
+      <div style="color:#9a9080">AbsErr: ${d.abs_err_best.toFixed(4)}</div>
     `;
     const leftPx = ev.clientX - rect.left + 14;
     const flip = leftPx + 210 > rect.width;
