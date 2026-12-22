@@ -54,13 +54,13 @@ FILE_CATALOG: List[Dict[str, str]] = [
     {
         "name": "hourly_predictions.csv",
         "category": "Predictions",
-        "description": "Out-of-fold chronological hourly predictions across 84 test hours.",
+        "description": "Out-of-fold chronological hourly predictions across all CV test hours.",
         "previewable": "csv",
     },
     {
         "name": "raw_data.csv",
         "category": "Dataset",
-        "description": "Extracted 7,200 1-minute PI sensor rows from Sheet2 (2024-08-27 to 2024-08-31).",
+        "description": "Merged 1-minute PI sensor dataset (2024-08-27 to 2024-09-15, 28,800 rows).",
         "previewable": "csv",
     },
     {
@@ -283,6 +283,45 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
     if "low_throughput_flag" not in raw_inputs or raw_inputs.get("low_throughput_flag") in (None, ""):
         feat_values["low_throughput_flag"] = 1.0 if (prodn is not None and prodn < 15.0) else 0.0
 
+    # Domain features from PAP-02 process sketch:
+    # 1) Stoichiometric SA equation: 45-47 T/hr SA per 100 T/hr Rock (midpoint 0.46)
+    if "sa_stoich_expected" not in raw_inputs or raw_inputs.get("sa_stoich_expected") in (None, ""):
+        if rock is not None:
+            feat_values["sa_stoich_expected"] = rock * 0.46
+    if "sa_stoich_error" not in raw_inputs or raw_inputs.get("sa_stoich_error") in (None, ""):
+        if f2801 is not None and rock is not None:
+            feat_values["sa_stoich_error"] = f2801 - (rock * 0.46)
+    ratio_val = feat_values.get("acid_to_rock_ratio", med_map.get("acid_to_rock_ratio"))
+    if "sa_to_rock_deviation" not in raw_inputs or raw_inputs.get("sa_to_rock_deviation") in (None, ""):
+        if ratio_val is not None:
+            feat_values["sa_to_rock_deviation"] = ratio_val - 0.46
+
+    # 2) Multi-compartment reactor (A -> B -> C -> D) agitator load & imbalance
+    abcd_vals = [
+        feat_values.get(k, med_map.get(k))
+        for k in ("GD2801A-AI.PV", "GD2801B-AI.PV", "GD2801C-AI.PV", "GD2801D-AI.PV")
+    ]
+    abcd_vals = [v for v in abcd_vals if v is not None]
+    if "agitator_abcd_mean" not in raw_inputs or raw_inputs.get("agitator_abcd_mean") in (None, ""):
+        if abcd_vals:
+            feat_values["agitator_abcd_mean"] = sum(abcd_vals) / len(abcd_vals)
+    if "agitator_abcd_range" not in raw_inputs or raw_inputs.get("agitator_abcd_range") in (None, ""):
+        if len(abcd_vals) >= 2:
+            feat_values["agitator_abcd_range"] = max(abcd_vals) - min(abcd_vals)
+
+    # 3) Exothermic reactor temperature profile across compartments
+    temp_vals = [
+        feat_values.get(k, med_map.get(k))
+        for k in ("TI2801B.PV", "TI2801D.PV", "TI2802.PV", "TI2804.PV", "TI2805.PV")
+    ]
+    temp_vals = [v for v in temp_vals if v is not None]
+    if "temp_reactor_mean" not in raw_inputs or raw_inputs.get("temp_reactor_mean") in (None, ""):
+        if temp_vals:
+            feat_values["temp_reactor_mean"] = sum(temp_vals) / len(temp_vals)
+    if "temp_reactor_spread" not in raw_inputs or raw_inputs.get("temp_reactor_spread") in (None, ""):
+        if len(temp_vals) >= 2:
+            feat_values["temp_reactor_spread"] = max(temp_vals) - min(temp_vals)
+
     lag1 = feat_values.get("free_acid_lag1", med_map.get("free_acid_lag1", 2.75))
     lag2 = feat_values.get("free_acid_lag2", med_map.get("free_acid_lag2", 2.75))
     if "free_acid_diff1" not in raw_inputs or raw_inputs.get("free_acid_diff1") in (None, ""):
@@ -328,6 +367,20 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
             reason = f"Within target band [{low}, {high}]"
         return {"value": round(val, 4), "status": status, "reason": reason}
 
+    # Stoichiometric SA advisory based on 45-47 T/hr SA per 100 T/hr Rock
+    sa_ratio = feat_values.get("acid_to_rock_ratio", med_map.get("acid_to_rock_ratio", 0.46))
+    if sa_ratio < 0.45:
+        sa_advisory = {"status": "UNDER_DOSED", "ratio": round(sa_ratio, 4), "note": "Below 0.45 SA/Rock band (45 T/hr per 100 T/hr Rock)"}
+    elif sa_ratio > 0.47:
+        sa_advisory = {"status": "EXCESS_SA", "ratio": round(sa_ratio, 4), "note": "Above 0.47 SA/Rock band (47 T/hr per 100 T/hr Rock) — raises Free Acid"}
+    else:
+        sa_advisory = {"status": "ON_TARGET", "ratio": round(sa_ratio, 4), "note": "Within 0.45–0.47 stoichiometric SA/Rock band"}
+
+    def get_eng(key: str, digits: int = 4) -> float:
+        idx = features.index(key) if key in features else -1
+        default_v = medians[idx] if idx >= 0 else 0.0
+        return round(feat_values.get(key, default_v), digits)
+
     return {
         "timestamp": payload.get("hour") or datetime.datetime.now().strftime("%Y-%m-%d %H:00:00"),
         "rule": {"GOOD_LOW": low, "GOOD_HIGH": high},
@@ -338,12 +391,19 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
             "blend_50_50": band_info(pred_blend),
         },
         "primary": band_info(pred_blend),
+        "sa_advisory": sa_advisory,
         "engineered": {
-            "acid_split_ratio": round(feat_values.get("acid_split_ratio", medians[features.index("acid_split_ratio")]), 4),
-            "acid_to_rock_ratio": round(feat_values.get("acid_to_rock_ratio", medians[features.index("acid_to_rock_ratio")]), 4),
-            "slurry_to_prodn_ratio": round(feat_values.get("slurry_to_prodn_ratio", medians[features.index("slurry_to_prodn_ratio")]), 4),
+            "acid_split_ratio": get_eng("acid_split_ratio"),
+            "acid_to_rock_ratio": get_eng("acid_to_rock_ratio"),
+            "sa_stoich_expected": get_eng("sa_stoich_expected", 2),
+            "sa_stoich_error": get_eng("sa_stoich_error", 3),
+            "agitator_abcd_mean": get_eng("agitator_abcd_mean", 2),
+            "agitator_abcd_range": get_eng("agitator_abcd_range", 2),
+            "temp_reactor_mean": get_eng("temp_reactor_mean", 2),
+            "temp_reactor_spread": get_eng("temp_reactor_spread", 2),
+            "slurry_to_prodn_ratio": get_eng("slurry_to_prodn_ratio", 2),
             "low_throughput_flag": int(feat_values.get("low_throughput_flag", 0.0)),
-            "free_acid_diff1": round(feat_values.get("free_acid_diff1", 0.0), 4),
+            "free_acid_diff1": get_eng("free_acid_diff1"),
         },
         "top_contributions": top_contribs,
     }

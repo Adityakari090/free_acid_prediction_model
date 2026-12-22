@@ -52,11 +52,12 @@
       <header class="topbar">
         <div>
           <h1 id="pageTitle">Overview Dashboard</h1>
-          <p id="pageSubtitle" class="subtitle">Coromandel International Ltd. Vizag PAP-02 Reactor-1 · 120 Hourly Buckets</p>
+          <p id="pageSubtitle" class="subtitle">Coromandel International Ltd. Vizag PAP-02 Reactor-1</p>
         </div>
         <div class="topbar-meta">
-          <span class="meta-chip" id="dateRangeChip">2024-08-27 → 2024-08-31</span>
-          <span class="meta-chip chip-accent" id="testHoursChip">84 CV Test Hours</span>
+          <span class="meta-chip" id="paValueChip">PA Value: ₹1,50,000 / MT</span>
+          <span class="meta-chip" id="dateRangeChip">—</span>
+          <span class="meta-chip chip-accent" id="testHoursChip">— CV Test Hours</span>
         </div>
       </header>
 
@@ -93,7 +94,77 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2>Hourly Actual vs Predicted Free Acid (84 Test Hours)</h2>
+              <h2>PAP-02 Reactor &amp; Filtration Process Flow</h2>
+              <p class="card-desc">Key profit driver: Phosphoric Acid (PA = ₹1,50,000 / MT) · Stoichiometric rule: 45–47 T/hr SA per 100 T/hr Rock.</p>
+            </div>
+            <span class="badge badge-good">EXOTHERMIC A→B→C→D</span>
+          </div>
+          <div class="flow-wrap">
+            <svg viewBox="0 0 960 155" class="flow-svg" role="img" aria-label="PAP-02 reactor process flow">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+                </marker>
+              </defs>
+              <!-- Feed boxes -->
+              <rect x="12" y="18" width="136" height="28" rx="6" fill="#1a2335" stroke="#38bdf8" stroke-width="1.2"/>
+              <text x="80" y="36" text-anchor="middle" fill="#e5ecf6" font-size="11.5" font-family="ui-monospace,monospace">Rock (100 T/hr ref)</text>
+              <line x1="148" y1="32" x2="188" y2="50" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr)"/>
+
+              <rect x="12" y="56" width="136" height="28" rx="6" fill="#1a2335" stroke="#f59e0b" stroke-width="1.2"/>
+              <text x="80" y="74" text-anchor="middle" fill="#fde68a" font-size="11.5" font-family="ui-monospace,monospace">SA (45–47 T/hr eq.)</text>
+              <line x1="148" y1="70" x2="188" y2="70" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr)"/>
+
+              <rect x="12" y="94" width="136" height="28" rx="6" fill="#1a2335" stroke="#8fa0b8" stroke-width="1.2"/>
+              <text x="80" y="112" text-anchor="middle" fill="#cbd5e1" font-size="11.5" font-family="ui-monospace,monospace">Return Acid</text>
+              <line x1="148" y1="108" x2="188" y2="90" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr)"/>
+
+              <!-- Reactor train A->B->C->D -->
+              <rect x="192" y="20" width="232" height="104" rx="10" fill="#111827" stroke="#38bdf8" stroke-width="1.6"/>
+              <text x="308" y="14" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-weight="700">MULTI-COMPARTMENT REACTOR (Temp / Exothermic)</text>
+              <rect x="206" y="32" width="92" height="36" rx="6" fill="#1a2335" stroke="#263248"/>
+              <text x="252" y="54" text-anchor="middle" fill="#e5ecf6" font-size="12" font-weight="700">Comp. A</text>
+              <rect x="206" y="78" width="92" height="36" rx="6" fill="#1a2335" stroke="#263248"/>
+              <text x="252" y="100" text-anchor="middle" fill="#e5ecf6" font-size="12" font-weight="700">Comp. B</text>
+              <rect x="318" y="78" width="92" height="36" rx="6" fill="#1a2335" stroke="#263248"/>
+              <text x="364" y="100" text-anchor="middle" fill="#e5ecf6" font-size="12" font-weight="700">Comp. C</text>
+              <rect x="318" y="32" width="92" height="36" rx="6" fill="#1a2335" stroke="#263248"/>
+              <text x="364" y="54" text-anchor="middle" fill="#e5ecf6" font-size="12" font-weight="700">Comp. D</text>
+              <line x1="252" y1="68" x2="252" y2="76" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#arr)"/>
+              <line x1="298" y1="96" x2="316" y2="96" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#arr)"/>
+              <line x1="364" y1="78" x2="364" y2="70" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#arr)"/>
+
+              <!-- Digesters -->
+              <line x1="424" y1="50" x2="466" y2="50" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr)"/>
+              <rect x="470" y="28" width="144" height="38" rx="8" fill="#1a2335" stroke="#263248" stroke-width="1.3"/>
+              <text x="542" y="51" text-anchor="middle" fill="#e5ecf6" font-size="12" font-weight="600">Old Digester</text>
+
+              <rect x="470" y="78" width="144" height="38" rx="8" fill="#1a2335" stroke="#10b981" stroke-width="1.6"/>
+              <text x="542" y="101" text-anchor="middle" fill="#e5ecf6" font-size="12" font-weight="600">New Digester</text>
+              <line x1="542" y1="66" x2="542" y2="76" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#arr)"/>
+
+              <!-- Critical Free Acid badge -->
+              <line x1="542" y1="116" x2="542" y2="128" stroke="#10b981" stroke-width="1.6" marker-end="url(#arr)"/>
+              <rect x="454" y="128" width="176" height="24" rx="12" fill="rgba(16,185,129,0.18)" stroke="#10b981" stroke-width="1.2"/>
+              <text x="542" y="144" text-anchor="middle" fill="#6ee7b7" font-size="11" font-weight="700" font-family="ui-monospace,monospace">FREE ACID [1.7–2.5 GOOD]</text>
+
+              <!-- Slurry -> Vacuum Filtration -->
+              <line x1="614" y1="97" x2="720" y2="72" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arr)"/>
+              <text x="668" y="74" text-anchor="middle" fill="#8fa0b8" font-size="11">Slurry</text>
+
+              <rect x="724" y="34" width="218" height="72" rx="10" fill="#1a2335" stroke="#38bdf8" stroke-width="1.4"/>
+              <text x="833" y="64" text-anchor="middle" fill="#e5ecf6" font-size="13.5" font-weight="700">Filtration</text>
+              <text x="833" y="84" text-anchor="middle" fill="#8fa0b8" font-size="11">FI2815 · SLURRY-SPG · FILT-SPG</text>
+              <line x1="833" y1="106" x2="833" y2="132" stroke="#f59e0b" stroke-width="1.6" marker-end="url(#arr)"/>
+              <text x="833" y="147" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="700">Vacuum</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="overviewChartTitle">Hourly Actual vs Predicted Free Acid</h2>
               <p class="card-desc">Shaded green band marks the GOOD operating window [1.7, 2.5]. Hover any point to inspect exact values.</p>
             </div>
             <div class="legend">
@@ -121,8 +192,8 @@
               <div class="callout callout-info">
                 <strong>Preprocessing Applied:</strong> Dropped 3 dead PI tags (<code>FIC2905A.PV</code>, <code>GA2901A-AI.PV</code>, <code>GA2901A-SI.PV</code>), clipped zero-drift negatives on 3 tags, and applied ±3.5 z-score clipping.
               </div>
-              <div class="callout callout-warn">
-                <strong>Short History &amp; Imbalance:</strong> Only 5 days (120 hours) with 10 GOOD hours (8.3%) and 0 hours below 1.7. The &lt;1.7 failure boundary cannot yet be learned reliably.
+              <div class="callout callout-warn" id="limitationDataNote">
+                <strong>Dataset Coverage:</strong> Loading merged dataset distribution...
               </div>
               <div class="callout callout-info">
                 <strong>Step-and-Hold Lab Target:</strong> <code>FREE-ACID.PV</code> updates every 1–3 hours, which is why lagged and residual models outperform sensor-only soft sensors.
@@ -191,6 +262,7 @@
               </div>
 
               <div class="mini-models" id="miniModels"></div>
+              <div id="saAdvisoryBox" class="sa-advisory hidden"></div>
             </div>
 
             <div class="card">
@@ -211,7 +283,7 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2>Out-of-Fold Hourly Predictions (84 Hours)</h2>
+              <h2 id="hourlyTableTitle">Out-of-Fold Hourly Predictions</h2>
               <p class="card-desc">Chronological expanding-window test predictions from <code>hourly_predictions.csv</code>.</p>
             </div>
             <div class="table-controls">

@@ -27,6 +27,13 @@ const ENGINEERED_AUTO = new Set([
   "slurry_to_prodn_ratio",
   "low_throughput_flag",
   "free_acid_diff1",
+  "sa_stoich_expected",
+  "sa_stoich_error",
+  "sa_to_rock_deviation",
+  "agitator_abcd_mean",
+  "agitator_abcd_range",
+  "temp_reactor_mean",
+  "temp_reactor_spread",
 ]);
 
 const TAB_TITLES = {
@@ -113,6 +120,28 @@ function renderOverview() {
   document.getElementById("dateRangeChip").textContent =
     ds.range ? `${ds.range[0].slice(0, 10)} → ${ds.range[1].slice(0, 10)}` : "—";
   document.getElementById("testHoursChip").textContent = `${STATE.predictions.length} CV Test Hours`;
+
+  const sub = document.getElementById("pageSubtitle");
+  if (sub && ds.hours) {
+    const r = ds.rows_1min ? `${ds.rows_1min.toLocaleString()} 1-min rows · ` : "";
+    sub.textContent = `Coromandel International Ltd. Vizag PAP-02 Reactor-1 · ${r}${ds.hours} Hourly Buckets`;
+  }
+  const chartTitle = document.getElementById("overviewChartTitle");
+  if (chartTitle) {
+    chartTitle.textContent = `Hourly Actual vs Predicted Free Acid (${STATE.predictions.length} Test Hours)`;
+  }
+  const tableTitle = document.getElementById("hourlyTableTitle");
+  if (tableTitle) {
+    tableTitle.textContent = `Out-of-Fold Hourly Predictions (${STATE.predictions.length} Hours)`;
+  }
+  const limNote = document.getElementById("limitationDataNote");
+  if (limNote && ds.hours) {
+    const days = Math.round((ds.hours / 24) * 10) / 10;
+    const goodPct = ((ds.good_hours / ds.hours) * 100).toFixed(1);
+    const lowH = ds.low_hours ?? 0;
+    const highH = ds.high_hours ?? (ds.hours - ds.good_hours);
+    limNote.innerHTML = `<strong>Merged Dataset Coverage:</strong> ${days} days (${ds.hours} hours, ${(ds.rows_1min || 0).toLocaleString()} 1-min rows) with <strong>${ds.good_hours} GOOD</strong> (${goodPct}%), <strong>${highH} HIGH (&gt;2.5)</strong>, and <strong>${lowH} LOW (&lt;1.7)</strong>. The &lt;1.7 under-dosed failure boundary still has very few examples.`;
+  }
 
   document.getElementById("kpiRmse").textContent = fmt(blend.RMSE, 4);
   document.getElementById("kpiR2").textContent = fmt(blend.R2, 4);
@@ -503,6 +532,14 @@ async function submitPrediction(ev) {
       </div>`
     )
     .join("");
+
+  const adv = data.sa_advisory;
+  const advEl = document.getElementById("saAdvisoryBox");
+  if (adv && advEl) {
+    const cls = adv.status === "ON_TARGET" ? "on" : adv.status === "EXCESS_SA" ? "high" : "low";
+    advEl.className = `sa-advisory ${cls}`;
+    advEl.innerHTML = `<div><strong>SA/Rock Ratio: ${adv.ratio}</strong><div style="font-size:11.5px;color:var(--muted)">${adv.note}</div></div><span class="badge ${adv.status === "ON_TARGET" ? "badge-good" : "badge-bad"}">${adv.status}</span>`;
+  }
 
   const contribs = data.top_contributions || [];
   const maxAbs = Math.max(...contribs.map((c) => Math.abs(c.contribution)), 0.001);

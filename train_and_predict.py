@@ -189,6 +189,47 @@ def load_hourly_dataset(csv_path: str) -> Tuple[List[str], List[Dict[str, Option
         else:
             feat["slurry_to_prodn_ratio"] = None
 
+        # Domain features from PAP-02 process sketch:
+        # 1) Stoichiometric SA equation: 45-47 T/hr SA per 100 T/hr Rock (midpoint 0.46)
+        if rock is not None:
+            sa_expected = rock * 0.46
+            feat["sa_stoich_expected"] = sa_expected
+            feat["sa_stoich_error"] = (f2801 - sa_expected) if f2801 is not None else None
+        else:
+            feat["sa_stoich_expected"] = None
+            feat["sa_stoich_error"] = None
+        if feat["acid_to_rock_ratio"] is not None:
+            feat["sa_to_rock_deviation"] = feat["acid_to_rock_ratio"] - 0.46
+        else:
+            feat["sa_to_rock_deviation"] = None
+
+        # 2) Multi-compartment reactor (A -> B -> C -> D) agitator load & imbalance
+        abcd_vals = [
+            v for v in (
+                feat.get("GD2801A-AI.PV"),
+                feat.get("GD2801B-AI.PV"),
+                feat.get("GD2801C-AI.PV"),
+                feat.get("GD2801D-AI.PV"),
+            )
+            if v is not None
+        ]
+        feat["agitator_abcd_mean"] = (sum(abcd_vals) / len(abcd_vals)) if abcd_vals else None
+        feat["agitator_abcd_range"] = (max(abcd_vals) - min(abcd_vals)) if len(abcd_vals) >= 2 else 0.0
+
+        # 3) Exothermic reactor temperature profile across compartments
+        temp_vals = [
+            v for v in (
+                feat.get("TI2801B.PV"),
+                feat.get("TI2801D.PV"),
+                feat.get("TI2802.PV"),
+                feat.get("TI2804.PV"),
+                feat.get("TI2805.PV"),
+            )
+            if v is not None
+        ]
+        feat["temp_reactor_mean"] = (sum(temp_vals) / len(temp_vals)) if temp_vals else None
+        feat["temp_reactor_spread"] = (max(temp_vals) - min(temp_vals)) if len(temp_vals) >= 2 else 0.0
+
         # Plant slowdown/trip indicator
         feat["low_throughput_flag"] = 1.0 if (prodn is not None and prodn < 15.0) else 0.0
 
@@ -588,12 +629,18 @@ def main() -> None:
         else:
             csv_path = inp
 
+    # Count raw 1-minute data rows dynamically (excluding CSV header)
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        rows_1min = max(0, sum(1 for line in f if line.strip()) - 1)
+
     hours, rows, y, all_features = load_hourly_dataset(csv_path)
-    print(f"Loaded {len(hours)} hourly buckets: {hours[0]} to {hours[-1]}")
+    print(f"Loaded {rows_1min} 1-min rows -> {len(hours)} hourly buckets: {hours[0]} to {hours[-1]}")
     n_good = sum(1 for v in y if classify_free_acid(v) == "GOOD")
+    n_low = sum(1 for v in y if v < 1.7)
+    n_high = sum(1 for v in y if v > 2.5)
     print(f"Target FREE-ACID.PV: min={min(y):.3f}, max={max(y):.3f}, mean={statistics.mean(y):.3f}")
     print(f"Class balance (GOOD=[1.7,2.5]): GOOD={n_good} ({100*n_good/len(y):.1f}%), BAD={len(y)-n_good} ({100*(len(y)-n_good)/len(y):.1f}%)")
-    print(f"Values < 1.7: {sum(1 for v in y if v < 1.7)}, Values > 2.5: {sum(1 for v in y if v > 2.5)}")
+    print(f"Values < 1.7: {n_low}, Values > 2.5: {n_high}")
 
     # Mode A: Soft-Sensor (no lagged target — purely from process + lab features)
     lag_cols = {"free_acid_lag1", "free_acid_lag2", "free_acid_diff1"}
@@ -623,7 +670,7 @@ def main() -> None:
         writer.writerows(fcst_records)
     print(f"\nSaved hourly out-of-fold predictions -> {OUT_PRED_CSV}")
 
-    # Fit final Soft-Sensor & Forecasting models on full 120 hours and inspect top features
+    # Fit final Soft-Sensor & Forecasting models on full dataset and inspect top features
     scaler_soft = StandardScalerImputer().fit(X_soft)
     rf_soft = RandomForestRegressor(n_estimators=100, max_depth=4, min_samples_leaf=3, seed=42)
     rf_soft.fit(scaler_soft.transform(X_soft), y)
@@ -639,6 +686,14 @@ def main() -> None:
 
     artifact = {
         "classification_rule": {"GOOD_LOW": GOOD_LOW, "GOOD_HIGH": GOOD_HIGH},
+        "process_context": {
+            "plant": "Coromandel International Ltd. Vizag PAP-02 Reactor-1",
+            "pa_price_per_mt_inr": 150000,
+            "sa_per_100t_rock_low": 45.0,
+            "sa_per_100t_rock_high": 47.0,
+            "sa_to_rock_midpoint": 0.46,
+            "flow": "Rock + SA + Return Acid -> [A -> B -> C -> D] (Exothermic) -> Old/New Digester -> Slurry -> Vacuum Filtration",
+        },
         "dropped_dead_columns": sorted(DEAD_COLS),
         "clipped_zero_columns": sorted(CLIP_ZERO_COLS),
         "training_hours": len(hours),
@@ -660,7 +715,18 @@ def main() -> None:
         json.dump(artifact, f, indent=2)
 
     metrics_summary = {
-        "dataset": {"rows_1min": 7200, "hours": len(hours), "range": [hours[0], hours[-1]], "good_hours": n_good},
+        "dataset": {
+            "rows_1min": rows_1min,
+            "hours": len(hours),
+            "range": [hours[0], hours[-1]],
+            "good_hours": n_good,
+            "low_hours": n_low,
+            "high_hours": n_high,
+        },
+        "process_context": {
+            "pa_price_per_mt_inr": 150000,
+            "sa_ratio_band": [0.45, 0.47],
+        },
         "mode_a_soft_sensor": soft_res,
         "mode_b_forecasting": fcst_res,
     }
