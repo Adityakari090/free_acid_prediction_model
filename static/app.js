@@ -487,83 +487,117 @@ function buildPredictorForm() {
   });
 }
 
-async function submitPrediction(ev) {
+async function submitPrediction(ev, sourceLabel = "") {
   if (ev) ev.preventDefault();
+  const btn = document.getElementById("predictBtn");
+  const statusEl = document.getElementById("predictActionStatus");
+  const resultCard = document.querySelector(".result-card");
+
   const inputs = {};
   document.querySelectorAll("#predictForm input[name]").forEach((el) => {
     if (el.value !== "") inputs[el.name] = Number(el.value);
   });
 
-  const res = await fetch("/api/predict", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ inputs }),
-  });
-  const data = await res.json();
-  if (data.error) {
-    alert(data.error);
-    return;
+  if (btn) btn.disabled = true;
+  if (statusEl && ev) {
+    statusEl.className = "action-status";
+    statusEl.textContent = "Predicting...";
   }
 
-  const primary = data.primary;
-  document.getElementById("predValue").textContent = primary.value.toFixed(4);
-  document.getElementById("predReason").textContent = primary.reason;
-  const badgeEl = document.getElementById("predStatusBadge");
-  badgeEl.textContent = primary.status;
-  badgeEl.className = `badge ${primary.status === "GOOD" ? "badge-good" : "badge-bad"}`;
+  try {
+    const res = await fetch("/api/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ inputs }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
 
-  // Position gauge marker over [1.2, 3.2]
-  const pct = Math.max(0, Math.min(100, ((primary.value - 1.2) / 2.0) * 100));
-  const marker = document.getElementById("gaugeMarker");
-  marker.style.left = `${pct}%`;
-  marker.classList.remove("hidden");
+    const primary = data.primary;
+    document.getElementById("predValue").textContent = primary.value.toFixed(4);
+    document.getElementById("predReason").textContent = primary.reason;
+    const badgeEl = document.getElementById("predStatusBadge");
+    badgeEl.textContent = primary.status;
+    badgeEl.className = `badge ${primary.status === "GOOD" ? "badge-good" : "badge-bad"}`;
 
-  const preds = data.predictions;
-  document.getElementById("miniModels").innerHTML = [
-    ["Blend 50/50", preds.blend_50_50],
-    ["Persistence", preds.persistence_lag1],
-    ["Ridge α=50", preds.ridge_alpha50],
-  ]
-    .map(
-      ([label, m]) => `
-      <div class="mini-model">
-        <div class="mini-model-name">${label}</div>
-        <div class="mini-model-val">${m.value.toFixed(3)}</div>
-        ${badge(m.status)}
-      </div>`
-    )
-    .join("");
+    // Position gauge marker over [1.2, 3.2]
+    const pct = Math.max(0, Math.min(100, ((primary.value - 1.2) / 2.0) * 100));
+    const marker = document.getElementById("gaugeMarker");
+    marker.style.left = `${pct}%`;
+    marker.classList.remove("hidden");
 
-  document.getElementById("engineeredBox").innerHTML = Object.entries(data.engineered)
-    .map(
-      ([k, v]) => `
-      <div class="kv-item">
-        <div class="kv-k">${k}</div>
-        <div class="kv-v">${v}</div>
-      </div>`
-    )
-    .join("");
+    const preds = data.predictions;
+    document.getElementById("miniModels").innerHTML = [
+      ["Blend 50/50", preds.blend_50_50],
+      ["Persistence", preds.persistence_lag1],
+      ["Ridge α=50", preds.ridge_alpha50],
+    ]
+      .map(
+        ([label, m]) => `
+        <div class="mini-model">
+          <div class="mini-model-name">${label}</div>
+          <div class="mini-model-val">${m.value.toFixed(3)}</div>
+          ${badge(m.status)}
+        </div>`
+      )
+      .join("");
 
-  const adv = data.sa_advisory;
-  const advEl = document.getElementById("saAdvisoryBox");
-  if (adv && advEl) {
-    const cls = adv.status === "ON_TARGET" ? "on" : adv.status === "EXCESS_SA" ? "high" : "low";
-    advEl.className = `sa-advisory ${cls}`;
-    advEl.innerHTML = `<div><strong>SA/Rock Ratio: ${adv.ratio}</strong><div style="font-size:11.5px;color:var(--muted)">${adv.note}</div></div><span class="badge ${adv.status === "ON_TARGET" ? "badge-good" : "badge-bad"}">${adv.status}</span>`;
+    document.getElementById("engineeredBox").innerHTML = Object.entries(data.engineered)
+      .map(
+        ([k, v]) => `
+        <div class="kv-item">
+          <div class="kv-k">${k}</div>
+          <div class="kv-v">${v}</div>
+        </div>`
+      )
+      .join("");
+
+    const adv = data.sa_advisory;
+    const advEl = document.getElementById("saAdvisoryBox");
+    if (adv && advEl) {
+      const cls = adv.status === "ON_TARGET" ? "on" : adv.status === "EXCESS_SA" ? "high" : "low";
+      advEl.className = `sa-advisory ${cls}`;
+      advEl.innerHTML = `<div><strong>SA/Rock Ratio: ${adv.ratio}</strong><div style="font-size:11.5px;color:var(--muted)">${adv.note}</div></div><span class="badge ${adv.status === "ON_TARGET" ? "badge-good" : "badge-bad"}">${adv.status}</span>`;
+    }
+
+    const contribs = data.top_contributions || [];
+    const maxAbs = Math.max(...contribs.map((c) => Math.abs(c.contribution)), 0.001);
+    document.getElementById("contribBox").innerHTML = contribs
+      .map(
+        (c) => `
+        <div class="bar-row">
+          <span class="bar-name" title="${c.feature}">${c.feature}</span>
+          <div class="bar-track"><div class="bar-fill ${c.contribution >= 0 ? "pos" : "neg"}" style="width:${(Math.abs(c.contribution) / maxAbs) * 100}%"></div></div>
+          <span class="bar-val">${c.contribution >= 0 ? "+" : ""}${c.contribution.toFixed(4)}</span>
+        </div>`
+      )
+      .join("");
+
+    if (resultCard && (ev || sourceLabel)) {
+      resultCard.classList.remove("updated");
+      void resultCard.offsetWidth;
+      resultCard.classList.add("updated");
+      if (window.innerWidth <= 1180) {
+        resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+
+    if (statusEl && (ev || sourceLabel)) {
+      const now = new Date().toLocaleTimeString();
+      const prefix = sourceLabel ? `${sourceLabel} · ` : "";
+      statusEl.className = "action-status ok";
+      statusEl.textContent = `${prefix}Predicted ${primary.value.toFixed(4)} (${primary.status}) at ${now}`;
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.className = "action-status err";
+      statusEl.textContent = `Error: ${err.message}`;
+    }
+  } finally {
+    if (btn) btn.disabled = false;
   }
-
-  const contribs = data.top_contributions || [];
-  const maxAbs = Math.max(...contribs.map((c) => Math.abs(c.contribution)), 0.001);
-  document.getElementById("contribBox").innerHTML = contribs
-    .map(
-      (c) => `
-      <div class="bar-row">
-        <span class="bar-name" title="${c.feature}">${c.feature}</span>
-        <div class="bar-track"><div class="bar-fill ${c.contribution >= 0 ? "pos" : "neg"}" style="width:${(Math.abs(c.contribution) / maxAbs) * 100}%"></div></div>
-        <span class="bar-val">${c.contribution >= 0 ? "+" : ""}${c.contribution.toFixed(4)}</span>
-      </div>`
-    )
-    .join("");
 }
 
 // ---------------------------------------------------------------------------
@@ -599,11 +633,15 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("predFilter").addEventListener("change", renderHourlyTable);
   document.getElementById("predictForm").addEventListener("submit", submitPrediction);
   document.getElementById("resetMediansBtn").addEventListener("click", () => {
+    let filled = 0;
     STATE.allFeatures.forEach((f) => {
       const el = document.getElementById(`in_${f}`);
-      if (el && typeof STATE.medians[f] === "number") el.value = Number(STATE.medians[f].toFixed(4));
+      if (el && typeof STATE.medians[f] === "number") {
+        el.value = Number(STATE.medians[f].toFixed(4));
+        filled += 1;
+      }
     });
-    submitPrediction();
+    submitPrediction(null, `Filled ${filled} medians`);
   });
   document.getElementById("retrainBtn").addEventListener("click", retrain);
   document.getElementById("modalClose").addEventListener("click", closeModal);
