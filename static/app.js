@@ -212,28 +212,28 @@ function renderForecastChart() {
   const xTicks = [0, Math.floor(data.length / 4), Math.floor(data.length / 2), Math.floor((3 * data.length) / 4), data.length - 1];
 
   svg.innerHTML = `
-    <rect x="${pad.left}" y="${goodTop}" width="${plotW}" height="${Math.max(goodBot - goodTop, 0)}" fill="rgba(16,185,129,0.10)" />
-    <line x1="${pad.left}" y1="${yPos(2.5)}" x2="${W - pad.right}" y2="${yPos(2.5)}" stroke="rgba(16,185,129,0.45)" stroke-dasharray="4 4" />
-    <line x1="${pad.left}" y1="${yPos(1.7)}" x2="${W - pad.right}" y2="${yPos(1.7)}" stroke="rgba(16,185,129,0.45)" stroke-dasharray="4 4" />
+    <rect x="${pad.left}" y="${goodTop}" width="${plotW}" height="${Math.max(goodBot - goodTop, 0)}" fill="rgba(34,197,94,0.14)" />
+    <line x1="${pad.left}" y1="${yPos(2.5)}" x2="${W - pad.right}" y2="${yPos(2.5)}" stroke="rgba(74,222,128,0.68)" stroke-width="1.2" stroke-dasharray="5 4" />
+    <line x1="${pad.left}" y1="${yPos(1.7)}" x2="${W - pad.right}" y2="${yPos(1.7)}" stroke="rgba(74,222,128,0.68)" stroke-width="1.2" stroke-dasharray="5 4" />
     ${ticks
       .map(
         (t) => `
-      <line x1="${pad.left}" y1="${yPos(t)}" x2="${W - pad.right}" y2="${yPos(t)}" stroke="rgba(255,255,255,0.08)" />
-      <text x="${pad.left - 8}" y="${yPos(t) + 4}" text-anchor="end" fill="#9a9a9a" font-size="11" font-family="ui-monospace,monospace">${t.toFixed(1)}</text>`
+      <line x1="${pad.left}" y1="${yPos(t)}" x2="${W - pad.right}" y2="${yPos(t)}" stroke="rgba(255,255,255,0.14)" />
+      <text x="${pad.left - 8}" y="${yPos(t) + 4}" text-anchor="end" fill="#e5e5e5" font-size="11.5" font-family="ui-monospace,monospace">${t.toFixed(1)}</text>`
       )
       .join("")}
     ${xTicks
       .map(
         (i) => `
-      <text x="${xPos(i)}" y="${H - 12}" text-anchor="middle" fill="#9a9a9a" font-size="10.5" font-family="ui-monospace,monospace">${data[i].hour.slice(5, 16)}</text>`
+      <text x="${xPos(i)}" y="${H - 12}" text-anchor="middle" fill="#e5e5e5" font-size="11" font-family="ui-monospace,monospace">${data[i].hour.slice(5, 16)}</text>`
       )
       .join("")}
-    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="#eab308" stroke-width="1.4" opacity="0.72" />
-    <path d="${pathFor("pred_persistence")}" fill="none" stroke="#9ca3af" stroke-width="1.4" stroke-dasharray="3 3" opacity="0.8" />
-    <path d="${pathFor("pred_best")}" fill="none" stroke="#22c55e" stroke-width="2" />
-    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="#3b82f6" stroke-width="2.2" />
-    <line id="hoverLine" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="rgba(255,255,255,0.3)" stroke-dasharray="3 3" visibility="hidden" />
-    <circle id="hoverDot" cx="0" cy="0" r="4.5" fill="#3b82f6" stroke="#111111" stroke-width="2" visibility="hidden" />
+    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="#facc15" stroke-width="1.6" opacity="0.82" />
+    <path d="${pathFor("pred_persistence")}" fill="none" stroke="#d4d4d4" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.88" />
+    <path d="${pathFor("pred_best")}" fill="none" stroke="#4ade80" stroke-width="2.3" />
+    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="#60a5fa" stroke-width="2.6" />
+    <line id="hoverLine" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="rgba(255,255,255,0.45)" stroke-dasharray="3 3" visibility="hidden" />
+    <circle id="hoverDot" cx="0" cy="0" r="5" fill="#60a5fa" stroke="#0f0f0f" stroke-width="2" visibility="hidden" />
     <rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" id="chartHit" />
   `;
 
