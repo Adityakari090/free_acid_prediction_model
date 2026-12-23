@@ -384,27 +384,6 @@ function renderMetrics() {
       </div>`
     )
     .join("");
-
-  const select = document.getElementById("cmModelSelect");
-  const modelMap = {};
-  Object.entries(modeB).forEach(([k, v]) => { modelMap[`Mode B · ${k}`] = v; });
-  Object.entries(modeA).forEach(([k, v]) => { modelMap[`Mode A · ${k}`] = v; });
-  const keys = Object.keys(modelMap);
-  select.innerHTML = keys.map((k) => `<option value="${k}">${k}</option>`).join("");
-  select.value = keys.find((k) => k.includes("Blend_Pers_ResRF")) || keys[0];
-
-  const drawCm = () => {
-    const m = modelMap[select.value];
-    if (!m) return;
-    document.getElementById("cmGrid").innerHTML = `
-      <div class="cm-cell tp"><div class="cm-label">TP (Pred GOOD, Actual GOOD)</div><div class="cm-num">${m.TP_GOOD}</div></div>
-      <div class="cm-cell fp"><div class="cm-label">FP (Pred GOOD, Actual BAD)</div><div class="cm-num">${m.FP_GOOD}</div></div>
-      <div class="cm-cell fn"><div class="cm-label">FN (Pred BAD, Actual GOOD)</div><div class="cm-num">${m.FN_GOOD}</div></div>
-      <div class="cm-cell tn"><div class="cm-label">TN (Pred BAD, Actual BAD)</div><div class="cm-num">${m.TN_BAD}</div></div>
-    `;
-  };
-  select.onchange = drawCm;
-  drawCm();
 }
 
 // ---------------------------------------------------------------------------
