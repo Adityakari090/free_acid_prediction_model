@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import csv
 import datetime
+import hmac
 import json
 import math
 import mimetypes
 import os
 import subprocess
 import sys
+import threading
+import time
 import traceback
-from collections import defaultdict
+from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, unquote, urlparse
@@ -384,7 +387,10 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
     coefs: List[float] = ridge["coef"]
 
     med_map = dict(zip(features, medians))
-    raw_inputs: Dict[str, Any] = payload.get("inputs", {})
+    raw_inputs_obj = payload.get("inputs", {})
+    if not isinstance(raw_inputs_obj, dict):
+        raise ValueError("'inputs' must be a JSON object")
+    raw_inputs: Dict[str, Any] = raw_inputs_obj
 
     def get_num(key: str, default: Optional[float] = None) -> Optional[float]:
         val = raw_inputs.get(key)
@@ -392,7 +398,7 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
             return default
         try:
             f = float(val)
-            if math.isnan(f) or math.isinf(f):
+            if not math.isfinite(f) or abs(f) > MAX_ABS_INPUT_VALUE:
                 return default
             if key in clip_zero and f < 0.0:
                 f = 0.0
@@ -553,9 +559,59 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+# Security settings (zero-dependency hardening)
+MAX_BODY_BYTES = 64 * 1024  # 64 KB cap for JSON POST payloads
+MAX_ABS_INPUT_VALUE = 1e6
+RATE_LIMIT_PREDICT = (60, 10.0)   # 60 requests per 10s per IP
+RATE_LIMIT_RETRAIN = (2, 60.0)    # 2 requests per 60s per IP
+_RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+_RETRAIN_LOCK = threading.Lock()
+_STATIC_ROOT = os.path.realpath(STATIC_DIR)
+_RETRAIN_TOKEN = os.environ.get("RETRAIN_TOKEN", "").strip()
+
+
+def _check_rate_limit(key: str, max_hits: int, window_sec: float) -> bool:
+    """Return True if request is allowed, False if rate limit exceeded."""
+    now = time.monotonic()
+    with _RATE_LOCK:
+        dq = _RATE_BUCKETS[key]
+        while dq and (now - dq[0]) > window_sec:
+            dq.popleft()
+        if len(dq) >= max_hits:
+            return False
+        dq.append(now)
+        return True
+
+
 class AppHandler(BaseHTTPRequestHandler):
+    server_version = "PAP02"
+    sys_version = ""
+
     def log_message(self, fmt: str, *args: Any) -> None:
         sys.stderr.write(f"[HTTP] {self.address_string()} - {fmt % args}\n")
+
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+            "base-uri 'self'; frame-ancestors 'none'",
+        )
+
+    def _origin_allowed(self) -> bool:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        port = str(self.server.server_port)
+        allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+        return origin in allowed
 
     def _send_json(self, data: Any, status: int = 200) -> None:
         body = json.dumps(data).encode("utf-8")
@@ -563,6 +619,7 @@ class AppHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -576,8 +633,11 @@ class AppHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-cache")
+        self._send_security_headers()
         if download_name:
-            self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
+            safe_name = os.path.basename(download_name).replace('"', "")
+            self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
         self.end_headers()
         with open(path, "rb") as f:
             while True:
@@ -683,10 +743,14 @@ class AppHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/static/"):
             rel = path[len("/static/"):]
-            if ".." in rel or rel.startswith("/"):
+            if "\x00" in rel or ".." in rel or rel.startswith("/"):
                 self._send_json({"error": "Forbidden"}, 403)
                 return
-            self._send_file(os.path.join(STATIC_DIR, rel))
+            candidate = os.path.realpath(os.path.join(_STATIC_ROOT, rel))
+            if not candidate.startswith(_STATIC_ROOT + os.sep):
+                self._send_json({"error": "Forbidden"}, 403)
+                return
+            self._send_file(candidate)
             return
 
         self._send_json({"error": "Not found"}, 404)
@@ -696,47 +760,80 @@ class AppHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
 
+        if not self._origin_allowed():
+            self._send_json({"error": "Forbidden origin"}, 403)
+            return
+
         try:
             content_len = int(self.headers.get("Content-Length", "0"))
         except ValueError:
-            content_len = 0
+            self._send_json({"error": "Invalid Content-Length"}, 400)
+            return
+        if content_len < 0 or content_len > MAX_BODY_BYTES:
+            self._send_json({"error": "Payload too large"}, 413)
+            return
+
         raw_body = self.rfile.read(content_len) if content_len > 0 else b"{}"
         try:
             body = json.loads(raw_body.decode("utf-8")) if raw_body else {}
         except Exception:
-            body = {}
+            self._send_json({"error": "Invalid JSON body"}, 400)
+            return
+        if not isinstance(body, dict):
+            self._send_json({"error": "JSON body must be an object"}, 400)
+            return
+
+        client_ip = self.client_address[0] if self.client_address else "local"
 
         if path == "/api/predict":
+            if not _check_rate_limit(f"predict:{client_ip}", *RATE_LIMIT_PREDICT):
+                self._send_json({"error": "Rate limit exceeded. Try again shortly."}, 429)
+                return
             try:
                 result = run_inference(body)
                 self._send_json(result)
-            except Exception as e:
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
+            except Exception:
                 traceback.print_exc()
-                self._send_json({"error": str(e)}, 500)
+                self._send_json({"error": "Prediction failed"}, 500)
             return
 
         if path == "/api/retrain":
+            if _RETRAIN_TOKEN:
+                provided = (self.headers.get("X-Retrain-Token") or "").strip()
+                if not hmac.compare_digest(provided, _RETRAIN_TOKEN):
+                    self._send_json({"error": "Unauthorized"}, 401)
+                    return
+            if not _check_rate_limit(f"retrain:{client_ip}", *RATE_LIMIT_RETRAIN):
+                self._send_json({"error": "Retrain rate limit exceeded."}, 429)
+                return
+            if not _RETRAIN_LOCK.acquire(blocking=False):
+                self._send_json({"error": "A retraining job is already running."}, 409)
+                return
             try:
                 proc = subprocess.run(
                     [sys.executable, TRAIN_SCRIPT],
                     cwd=BASE_DIR,
                     capture_output=True,
                     text=True,
-                    timeout=120,
+                    timeout=1800,
                 )
                 _SAMPLE_CACHE = None
                 _PARAMS_CACHE = None
                 self._send_json(
                     {
                         "returncode": proc.returncode,
-                        "stdout": proc.stdout,
-                        "stderr": proc.stderr,
+                        "status": "completed" if proc.returncode == 0 else "failed",
                         "metrics": load_json(METRICS_PATH) if proc.returncode == 0 and os.path.exists(METRICS_PATH) else None,
                     },
                     status=200 if proc.returncode == 0 else 500,
                 )
-            except Exception as e:
-                self._send_json({"error": str(e)}, 500)
+            except Exception:
+                traceback.print_exc()
+                self._send_json({"error": "Retraining failed"}, 500)
+            finally:
+                _RETRAIN_LOCK.release()
             return
 
         self._send_json({"error": "Not found"}, 404)
