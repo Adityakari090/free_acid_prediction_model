@@ -86,6 +86,144 @@ ALLOWED_FILES = {item["name"]: item for item in FILE_CATALOG}
 
 # Cache for sample hourly presets derived from raw_data.csv
 _SAMPLE_CACHE: Optional[List[Dict[str, Any]]] = None
+_PARAMS_CACHE: Optional[Dict[str, Any]] = None
+
+DEAD_TAGS = {"FIC2905A.PV", "GA2901A-AI.PV", "GA2901A-SI.PV"}
+CLIP_ZERO_TAGS = {"FIC2804.PV", "FIC2805.PV", "GD2801A-AI.PV"}
+
+PARAMETER_CATALOG: List[Dict[str, str]] = [
+    {"tag": "PRODN-1.PV", "description": "Through put (PA2901 PRODN TPH)", "group": "Feed & Throughput"},
+    {"tag": "TOTAL-ROCK.PV", "description": "Total Rock Feed (DC2801 TOT RCK)", "group": "Feed & Throughput"},
+    {"tag": "FIC2802.PV", "description": "H2SO4 to Attack Reactor A Flow", "group": "Acid & Return Acid"},
+    {"tag": "FIC2803.PV", "description": "H2SO4 to Attack Reactor B Flow", "group": "Acid & Return Acid"},
+    {"tag": "FI2801.PV", "description": "Total Sulfuric Acid (SA) Flow", "group": "Acid & Return Acid"},
+    {"tag": "FIC2804.PV", "description": "Recycle Acid to Attack Reactor A Flow", "group": "Acid & Return Acid"},
+    {"tag": "FIC2805.PV", "description": "Recycle Acid to Attack Reactor B Flow", "group": "Acid & Return Acid"},
+    {"tag": "FIC2905.PV", "description": "Return Acid Pump A Discharge Flow Total", "group": "Acid & Return Acid"},
+    {"tag": "FIC2905A.PV", "description": "Return Acid Pump B Discharge Flow Total", "group": "Acid & Return Acid"},
+    {"tag": "GD2801A-AI.PV", "description": "Attack Agitator A Current", "group": "Agitators"},
+    {"tag": "GD2801B-AI.PV", "description": "Attack Agitator B Current", "group": "Agitators"},
+    {"tag": "GD2801C-AI.PV", "description": "Attack Agitator C Current", "group": "Agitators"},
+    {"tag": "GD2801D-AI.PV", "description": "Attack Agitator D Current", "group": "Agitators"},
+    {"tag": "GD2802A-AI.PV", "description": "New Digestion Tank Agitator Current", "group": "Agitators"},
+    {"tag": "TI2805.PV", "description": "DHS to Attack Reactor A Temperature", "group": "Temperature"},
+    {"tag": "TI2801B.PV", "description": "Attack Reactor B Temperature", "group": "Temperature"},
+    {"tag": "TI2801D.PV", "description": "Attack Reactor D Temperature", "group": "Temperature"},
+    {"tag": "TI2802.PV", "description": "Digester Tank Temperature", "group": "Temperature"},
+    {"tag": "TDY2806.PV", "description": "TD LLFC Inlet & Outlet Temperature", "group": "Temperature"},
+    {"tag": "TI2804.PV", "description": "DHS to Flash Cooler Temperature", "group": "Temperature"},
+    {"tag": "LI2802.PV", "description": "New Digestion Tank Level", "group": "Level & Vacuum"},
+    {"tag": "PIC2801.PV", "description": "Low Level Flash Cooler Vacuum", "group": "Level & Vacuum"},
+    {"tag": "GA2801-AI.PV", "description": "LLFC Circulation Pump Current", "group": "Slurry & Filtration"},
+    {"tag": "GA2801-SI.PV", "description": "LLFC Circulation Pump Speed", "group": "Slurry & Filtration"},
+    {"tag": "FI2815.PV", "description": "CWS to Condenser Flow", "group": "Slurry & Filtration"},
+    {"tag": "FIC2902.PV", "description": "Filter Feed Slurry Flow", "group": "Slurry & Filtration"},
+    {"tag": "GA2901A-AI.PV", "description": "Slurry Feed Pump A Current (amps)", "group": "Slurry & Filtration"},
+    {"tag": "GA2901B-AI.PV", "description": "Slurry Feed Pump B Current (amps)", "group": "Slurry & Filtration"},
+    {"tag": "GA2901A-SI.PV", "description": "Slurry Feed Pump A Speed (RPM)", "group": "Slurry & Filtration"},
+    {"tag": "GA2901B-SI.PV", "description": "Slurry Feed Pump B Speed (RPM)", "group": "Slurry & Filtration"},
+    {"tag": "FILT-SPG.PV", "description": "Filter Specific Gravity (lab)", "group": "Lab / Quality"},
+    {"tag": "SLURRY-SPG.PV", "description": "Slurry Specific Gravity (lab)", "group": "Lab / Quality"},
+    {"tag": "REACT-SOLIDS.PV", "description": "Reactor Solids (lab)", "group": "Lab / Quality"},
+    {"tag": "FREE-ACID.PV", "description": "Free Acid — Target (GOOD: 1.7–2.5)", "group": "Target"},
+]
+
+ENGINEERED_CATALOG: List[Dict[str, str]] = [
+    {"name": "acid_to_rock_ratio", "group": "Stoichiometry", "mode": "Mode A + B", "formula": "FI2801.PV / TOTAL-ROCK.PV"},
+    {"name": "sa_stoich_expected", "group": "Stoichiometry", "mode": "Mode A + B", "formula": "TOTAL-ROCK.PV × 0.46"},
+    {"name": "sa_stoich_error", "group": "Stoichiometry", "mode": "Mode A + B", "formula": "FI2801.PV − (TOTAL-ROCK.PV × 0.46)"},
+    {"name": "sa_to_rock_deviation", "group": "Stoichiometry", "mode": "Mode A + B", "formula": "acid_to_rock_ratio − 0.46"},
+    {"name": "acid_split_ratio", "group": "Stoichiometry", "mode": "Mode A + B", "formula": "FIC2802.PV / (FIC2802.PV + FIC2803.PV)"},
+    {"name": "agitator_abcd_mean", "group": "Reactor", "mode": "Mode A + B", "formula": "Mean of GD2801A..D-AI.PV"},
+    {"name": "agitator_abcd_range", "group": "Reactor", "mode": "Mode A + B", "formula": "Max − Min of GD2801A..D-AI.PV"},
+    {"name": "temp_reactor_mean", "group": "Temperature", "mode": "Mode A + B", "formula": "Mean of TI2801B, TI2801D, TI2802, TI2804, TI2805"},
+    {"name": "temp_reactor_spread", "group": "Temperature", "mode": "Mode A + B", "formula": "Max − Min of reactor temperatures"},
+    {"name": "slurry_to_prodn_ratio", "group": "Filtration", "mode": "Mode A + B", "formula": "FI2815.PV / PRODN-1.PV"},
+    {"name": "prodn_std", "group": "Stability", "mode": "Mode A + B", "formula": "Within-hour std dev of PRODN-1.PV"},
+    {"name": "low_throughput_flag", "group": "Stability", "mode": "Mode A + B", "formula": "1 if PRODN-1.PV < 15 TPH else 0"},
+    {"name": "sa_to_rock_dev_lag1", "group": "Process Lag", "mode": "Mode A + B", "formula": "sa_to_rock_deviation at t − 1h"},
+    {"name": "sa_to_rock_dev_lag2", "group": "Process Lag", "mode": "Mode A + B", "formula": "sa_to_rock_deviation at t − 2h"},
+    {"name": "acid_to_rock_ratio_lag1", "group": "Process Lag", "mode": "Mode A + B", "formula": "acid_to_rock_ratio at t − 1h"},
+    {"name": "acid_to_rock_ratio_roll3", "group": "Process Lag", "mode": "Mode A + B", "formula": "3-hour rolling mean of acid_to_rock_ratio"},
+    {"name": "temp_reactor_mean_lag1", "group": "Process Lag", "mode": "Mode A + B", "formula": "temp_reactor_mean at t − 1h"},
+    {"name": "LI2802_lag1", "group": "Process Lag", "mode": "Mode A + B", "formula": "LI2802.PV at t − 1h"},
+    {"name": "free_acid_lag1", "group": "Target Lag", "mode": "Mode B Only", "formula": "FREE-ACID.PV at t − 1h"},
+    {"name": "free_acid_lag2", "group": "Target Lag", "mode": "Mode B Only", "formula": "FREE-ACID.PV at t − 2h"},
+    {"name": "free_acid_diff1", "group": "Target Lag", "mode": "Mode B Only", "formula": "free_acid_lag1 − free_acid_lag2"},
+    {"name": "hours_since_fa_change", "group": "Target Lag", "mode": "Mode B Only", "formula": "Consecutive hours since lab value changed"},
+]
+
+
+def get_dataset_parameters() -> Dict[str, Any]:
+    """Compute live summary stats for every raw PI tag in raw_data.csv."""
+    global _PARAMS_CACHE
+    if _PARAMS_CACHE is not None:
+        return _PARAMS_CACHE
+
+    cols_vals: Dict[str, List[float]] = defaultdict(list)
+    total_rows = 0
+    if os.path.exists(RAW_DATA_PATH):
+        with open(RAW_DATA_PATH, "r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                total_rows += 1
+                for item in PARAMETER_CATALOG:
+                    tag = item["tag"]
+                    raw = (row.get(tag) or "").strip()
+                    if not raw:
+                        continue
+                    try:
+                        v = float(raw)
+                    except ValueError:
+                        continue
+                    if math.isfinite(v):
+                        cols_vals[tag].append(v)
+
+    params_out: List[Dict[str, Any]] = []
+    for item in PARAMETER_CATALOG:
+        tag = item["tag"]
+        vals = cols_vals.get(tag, [])
+        n = len(vals)
+        nulls = max(0, total_rows - n)
+        if tag == "FREE-ACID.PV":
+            status = "Target"
+        elif tag in DEAD_TAGS:
+            status = "Dropped (Dead)"
+        elif tag in CLIP_ZERO_TAGS:
+            status = "Active (Clipped ≥0)"
+        else:
+            status = "Active"
+
+        if n > 0:
+            vals_sorted = sorted(vals)
+            mid = n // 2
+            median = vals_sorted[mid] if n % 2 == 1 else 0.5 * (vals_sorted[mid - 1] + vals_sorted[mid])
+            mean = sum(vals) / n
+            vmin, vmax = vals_sorted[0], vals_sorted[-1]
+        else:
+            median = mean = vmin = vmax = None
+
+        params_out.append(
+            {
+                **item,
+                "status": status,
+                "count": n,
+                "nulls": nulls,
+                "min": round(vmin, 4) if vmin is not None else None,
+                "median": round(median, 4) if median is not None else None,
+                "mean": round(mean, 4) if mean is not None else None,
+                "max": round(vmax, 4) if vmax is not None else None,
+            }
+        )
+
+    metrics = load_json(METRICS_PATH) if os.path.exists(METRICS_PATH) else {}
+    _PARAMS_CACHE = {
+        "total_1min_rows": total_rows,
+        "dataset": metrics.get("dataset", {}),
+        "raw_parameters": params_out,
+        "engineered_features": ENGINEERED_CATALOG,
+    }
+    return _PARAMS_CACHE
 
 
 def load_json(path: str) -> Dict[str, Any]:
@@ -481,6 +619,14 @@ class AppHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 500)
             return
 
+        if path == "/api/dataset-parameters":
+            try:
+                self._send_json(get_dataset_parameters())
+            except Exception as e:
+                traceback.print_exc()
+                self._send_json({"error": str(e)}, 500)
+            return
+
         if path == "/api/files":
             self._send_json({"files": list_files_meta()})
             return
@@ -546,7 +692,7 @@ class AppHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, 404)
 
     def do_POST(self) -> None:
-        global _SAMPLE_CACHE
+        global _SAMPLE_CACHE, _PARAMS_CACHE
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
 
@@ -579,6 +725,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     timeout=120,
                 )
                 _SAMPLE_CACHE = None
+                _PARAMS_CACHE = None
                 self._send_json(
                     {
                         "returncode": proc.returncode,

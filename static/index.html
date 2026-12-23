@@ -55,6 +55,14 @@
           </svg>
           Models &amp; Metrics
         </button>
+        <button class="nav-btn" data-tab="parameters">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M3 10h18M9 10v10" />
+          </svg>
+          Dataset Parameters
+        </button>
         <button class="nav-btn" data-tab="files">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
             stroke-linejoin="round">
@@ -142,55 +150,66 @@
                 </marker>
               </defs>
               <!-- Feed boxes -->
-              <rect x="12" y="18" width="136" height="28" rx="6" fill="#202020" stroke="#444444" stroke-width="1.2"/>
-              <text x="80" y="36" text-anchor="middle" fill="#f2f2f2" font-size="11.5" font-family="ui-monospace,monospace">Rock (100 T/hr ref)</text>
-              <line x1="148" y1="32" x2="188" y2="50" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)"/>
+              <rect x="12" y="18" width="136" height="28" rx="6" fill="#202020" stroke="#444444" stroke-width="1.2" />
+              <text x="80" y="36" text-anchor="middle" fill="#f2f2f2" font-size="11.5"
+                font-family="ui-monospace,monospace">Rock (100 T/hr ref)</text>
+              <line x1="148" y1="32" x2="188" y2="50" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)" />
 
-              <rect x="12" y="56" width="136" height="28" rx="6" fill="#202020" stroke="#444444" stroke-width="1.2"/>
-              <text x="80" y="74" text-anchor="middle" fill="#f2f2f2" font-size="11.5" font-family="ui-monospace,monospace">SA (45–47 T/hr eq.)</text>
-              <line x1="148" y1="70" x2="188" y2="70" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)"/>
+              <rect x="12" y="56" width="136" height="28" rx="6" fill="#202020" stroke="#444444" stroke-width="1.2" />
+              <text x="80" y="74" text-anchor="middle" fill="#f2f2f2" font-size="11.5"
+                font-family="ui-monospace,monospace">SA (45–47 T/hr eq.)</text>
+              <line x1="148" y1="70" x2="188" y2="70" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)" />
 
-              <rect x="12" y="94" width="136" height="28" rx="6" fill="#202020" stroke="#444444" stroke-width="1.2"/>
-              <text x="80" y="112" text-anchor="middle" fill="#f2f2f2" font-size="11.5" font-family="ui-monospace,monospace">Return Acid</text>
-              <line x1="148" y1="108" x2="188" y2="90" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)"/>
+              <rect x="12" y="94" width="136" height="28" rx="6" fill="#202020" stroke="#444444" stroke-width="1.2" />
+              <text x="80" y="112" text-anchor="middle" fill="#f2f2f2" font-size="11.5"
+                font-family="ui-monospace,monospace">Return Acid</text>
+              <line x1="148" y1="108" x2="188" y2="90" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)" />
 
               <!-- Reactor train A->B->C->D -->
-              <rect x="192" y="20" width="232" height="104" rx="10" fill="#161616" stroke="#4a4a4a" stroke-width="1.4"/>
-              <text x="308" y="14" text-anchor="middle" fill="#9a9a9a" font-size="10.5" font-weight="600">MULTI-COMPARTMENT REACTOR (Temp / Exothermic)</text>
-              <rect x="206" y="32" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a"/>
+              <rect x="192" y="20" width="232" height="104" rx="10" fill="#161616" stroke="#4a4a4a"
+                stroke-width="1.4" />
+              <text x="308" y="14" text-anchor="middle" fill="#9a9a9a" font-size="10.5"
+                font-weight="600">MULTI-COMPARTMENT REACTOR (Temp / Exothermic)</text>
+              <rect x="206" y="32" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a" />
               <text x="252" y="54" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">Comp. A</text>
-              <rect x="206" y="78" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a"/>
+              <rect x="206" y="78" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a" />
               <text x="252" y="100" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">Comp. B</text>
-              <rect x="318" y="78" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a"/>
+              <rect x="318" y="78" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a" />
               <text x="364" y="100" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">Comp. C</text>
-              <rect x="318" y="32" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a"/>
+              <rect x="318" y="32" width="92" height="36" rx="6" fill="#222222" stroke="#3a3a3a" />
               <text x="364" y="54" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">Comp. D</text>
-              <line x1="252" y1="68" x2="252" y2="76" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)"/>
-              <line x1="298" y1="96" x2="316" y2="96" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)"/>
-              <line x1="364" y1="78" x2="364" y2="70" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)"/>
+              <line x1="252" y1="68" x2="252" y2="76" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)" />
+              <line x1="298" y1="96" x2="316" y2="96" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)" />
+              <line x1="364" y1="78" x2="364" y2="70" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)" />
 
               <!-- Digesters -->
-              <line x1="424" y1="50" x2="466" y2="50" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)"/>
-              <rect x="470" y="28" width="144" height="38" rx="8" fill="#202020" stroke="#444444" stroke-width="1.2"/>
-              <text x="542" y="51" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">Old Digester</text>
+              <line x1="424" y1="50" x2="466" y2="50" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)" />
+              <rect x="470" y="28" width="144" height="38" rx="8" fill="#202020" stroke="#444444" stroke-width="1.2" />
+              <text x="542" y="51" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">Old
+                Digester</text>
 
-              <rect x="470" y="78" width="144" height="38" rx="8" fill="#202020" stroke="#22c55e" stroke-width="1.4"/>
-              <text x="542" y="101" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">New Digester</text>
-              <line x1="542" y1="66" x2="542" y2="76" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)"/>
+              <rect x="470" y="78" width="144" height="38" rx="8" fill="#202020" stroke="#22c55e" stroke-width="1.4" />
+              <text x="542" y="101" text-anchor="middle" fill="#f2f2f2" font-size="12" font-weight="600">New
+                Digester</text>
+              <line x1="542" y1="66" x2="542" y2="76" stroke="#737373" stroke-width="1.4" marker-end="url(#arr)" />
 
               <!-- Critical Free Acid badge -->
-              <line x1="542" y1="116" x2="542" y2="128" stroke="#22c55e" stroke-width="1.4" marker-end="url(#arr)"/>
-              <rect x="454" y="128" width="176" height="24" rx="12" fill="rgba(34,197,94,0.12)" stroke="#22c55e" stroke-width="1.1"/>
-              <text x="542" y="144" text-anchor="middle" fill="#4ade80" font-size="11" font-weight="600" font-family="ui-monospace,monospace">FREE ACID [1.7–2.5 GOOD]</text>
+              <line x1="542" y1="116" x2="542" y2="128" stroke="#22c55e" stroke-width="1.4" marker-end="url(#arr)" />
+              <rect x="454" y="128" width="176" height="24" rx="12" fill="rgba(34,197,94,0.12)" stroke="#22c55e"
+                stroke-width="1.1" />
+              <text x="542" y="144" text-anchor="middle" fill="#4ade80" font-size="11" font-weight="600"
+                font-family="ui-monospace,monospace">FREE ACID [1.7–2.5 GOOD]</text>
 
               <!-- Slurry -> Vacuum Filtration -->
-              <line x1="614" y1="97" x2="720" y2="72" stroke="#737373" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="614" y1="97" x2="720" y2="72" stroke="#737373" stroke-width="1.6" marker-end="url(#arr)" />
               <text x="668" y="74" text-anchor="middle" fill="#9a9a9a" font-size="11">Slurry</text>
 
-              <rect x="724" y="34" width="218" height="72" rx="10" fill="#202020" stroke="#3b82f6" stroke-width="1.4"/>
-              <text x="833" y="64" text-anchor="middle" fill="#f2f2f2" font-size="13.5" font-weight="650">Filtration</text>
-              <text x="833" y="84" text-anchor="middle" fill="#9a9a9a" font-size="11">FI2815 · SLURRY-SPG · FILT-SPG</text>
-              <line x1="833" y1="106" x2="833" y2="132" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)"/>
+              <rect x="724" y="34" width="218" height="72" rx="10" fill="#202020" stroke="#3b82f6" stroke-width="1.4" />
+              <text x="833" y="64" text-anchor="middle" fill="#f2f2f2" font-size="13.5"
+                font-weight="650">Filtration</text>
+              <text x="833" y="84" text-anchor="middle" fill="#9a9a9a" font-size="11">FI2815 · SLURRY-SPG ·
+                FILT-SPG</text>
+              <line x1="833" y1="106" x2="833" y2="132" stroke="#737373" stroke-width="1.5" marker-end="url(#arr)" />
               <text x="833" y="147" text-anchor="middle" fill="#d4d4d4" font-size="11" font-weight="600">Vacuum</text>
             </svg>
           </div>
@@ -205,7 +224,8 @@
             </div>
             <div class="legend">
               <span class="leg-item"><i style="background:#3b82f6"></i>Actual</span>
-              <span class="leg-item"><i style="background:#22c55e"></i><span id="legendBestName">Best Model</span></span>
+              <span class="leg-item"><i style="background:#22c55e"></i><span id="legendBestName">Best
+                  Model</span></span>
               <span class="leg-item"><i style="background:#9ca3af"></i>Persistence Lag1</span>
               <span class="leg-item"><i style="background:#eab308"></i>Ridge α=250</span>
             </div>
@@ -404,7 +424,95 @@
         </div>
       </section>
 
-      <!-- TAB 5: Files & Artifacts -->
+      <!-- TAB 5: Dataset Parameters -->
+      <section id="tab-parameters" class="tab-panel">
+        <div class="kpi-grid" id="paramKpiGrid">
+          <div class="kpi-card">
+            <div class="kpi-label">Raw 1-Min Rows</div>
+            <div class="kpi-value" id="pRawRows">—</div>
+            <div class="kpi-sub" id="pNullDropped">— null dropped</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Raw Hours</div>
+            <div class="kpi-value" id="pRawHours">—</div>
+            <div class="kpi-sub">35 days · 3 Excel files</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Interpolated Outages</div>
+            <div class="kpi-value" id="pInterpDropped">—</div>
+            <div class="kpi-sub">Hours removed</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Shutdown / Low Load</div>
+            <div class="kpi-value" id="pShutdownDropped">—</div>
+            <div class="kpi-sub">Hours removed</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Clean Hours Kept</div>
+            <div class="kpi-value" id="pCleanHours">—</div>
+            <div class="kpi-sub" id="pClassDist">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Raw PI Dataset Parameters (34 Tags)</h2>
+              <p class="card-desc">Every tag from <code>raw_data.csv</code> with Coromandel description, cleaning status, and live statistics.</p>
+            </div>
+            <div class="table-controls">
+              <input type="text" id="paramSearch" class="input" placeholder="Search tag or description..." />
+              <select id="paramGroupFilter" class="input">
+                <option value="ALL">All Groups</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tag Name</th>
+                  <th>Description</th>
+                  <th>Group</th>
+                  <th>Status</th>
+                  <th>Valid</th>
+                  <th>Nulls</th>
+                  <th>Min</th>
+                  <th>Median</th>
+                  <th>Mean</th>
+                  <th>Max</th>
+                </tr>
+              </thead>
+              <tbody id="rawParamsBody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot" id="rawParamsFoot"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Engineered Domain &amp; Time-Lag Features (22 Features)</h2>
+              <p class="card-desc">Stoichiometric chemistry ratios, reactor compartment stats, residence-time lags, and target lab lags.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Feature Name</th>
+                  <th>Group</th>
+                  <th>Used In</th>
+                  <th>Formula / Definition</th>
+                </tr>
+              </thead>
+              <tbody id="engParamsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: Files & Artifacts -->
       <section id="tab-files" class="tab-panel">
         <div class="card">
           <div class="card-header">

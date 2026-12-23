@@ -2,6 +2,7 @@ const STATE = {
   overview: null,
   predictions: [],
   samples: [],
+  parameters: null,
   medians: {},
   allFeatures: [],
 };
@@ -41,6 +42,7 @@ const TAB_TITLES = {
   predict: ["Live Predictor", "Enter hourly sensor readings to predict Free Acid and GOOD/BAD status"],
   hourly: ["Hourly Predictions", "Out-of-fold chronological test predictions from hourly_predictions.csv"],
   metrics: ["Models & Metrics", "Side-by-side Mode A (Soft-Sensor) and Mode B (1-Hour Forecasting) evaluation"],
+  parameters: ["Dataset Parameters", "All 34 PI sensor/lab tags, cleaning breakdown, and 22 engineered & lag features"],
   files: ["Files & Artifacts", "Inspect, preview, and download every file in the project"],
 };
 
@@ -81,16 +83,18 @@ function setupTabs() {
 // Load Initial Data
 // ---------------------------------------------------------------------------
 async function loadAll() {
-  const [ovRes, prRes, smRes] = await Promise.all([
+  const [ovRes, prRes, smRes, pmRes] = await Promise.all([
     fetch("/api/overview"),
     fetch("/api/predictions"),
     fetch("/api/sample-hours"),
+    fetch("/api/dataset-parameters"),
   ]);
   STATE.overview = await ovRes.json();
   const prData = await prRes.json();
   STATE.predictions = prData.predictions || [];
   const smData = await smRes.json();
   STATE.samples = smData.samples || [];
+  STATE.parameters = await pmRes.json();
 
   const artifact = STATE.overview.artifact || {};
   const feats = artifact.forecast_features || [];
@@ -103,6 +107,7 @@ async function loadAll() {
   renderForecastChart();
   renderHourlyTable();
   renderMetrics();
+  renderParameters();
   renderFiles();
   buildPredictorForm();
 }
@@ -401,6 +406,85 @@ function renderMetrics() {
 }
 
 // ---------------------------------------------------------------------------
+// Dataset Parameters
+// ---------------------------------------------------------------------------
+function renderParametersTable() {
+  const pm = STATE.parameters || {};
+  const raw = pm.raw_parameters || [];
+  const q = (document.getElementById("paramSearch").value || "").trim().toLowerCase();
+  const grp = document.getElementById("paramGroupFilter").value;
+
+  const filtered = raw.filter((p) => {
+    if (grp !== "ALL" && p.group !== grp) return false;
+    if (q && !p.tag.toLowerCase().includes(q) && !p.description.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  document.getElementById("rawParamsBody").innerHTML = filtered
+    .map((p) => {
+      const statusCls = p.status.includes("Dropped")
+        ? "badge-bad"
+        : p.status === "Target"
+          ? "badge-good"
+          : "badge-neutral";
+      return `
+        <tr>
+          <td style="font-family:var(--mono);font-weight:600">${p.tag}</td>
+          <td>${p.description}</td>
+          <td>${p.group}</td>
+          <td><span class="badge ${statusCls}">${p.status}</span></td>
+          <td class="num">${p.count.toLocaleString()}</td>
+          <td class="num">${p.nulls.toLocaleString()}</td>
+          <td class="num">${p.min !== null ? fmt(p.min, 3) : "—"}</td>
+          <td class="num">${p.median !== null ? fmt(p.median, 3) : "—"}</td>
+          <td class="num">${p.mean !== null ? fmt(p.mean, 3) : "—"}</td>
+          <td class="num">${p.max !== null ? fmt(p.max, 3) : "—"}</td>
+        </tr>`;
+    })
+    .join("");
+
+  document.getElementById("rawParamsFoot").textContent =
+    `Showing ${filtered.length} of ${raw.length} PI tags from raw_data.csv (${(pm.total_1min_rows || 0).toLocaleString()} 1-minute rows).`;
+}
+
+function renderParameters() {
+  const pm = STATE.parameters || {};
+  const ds = pm.dataset || {};
+  const cl = ds.cleaning || {};
+
+  document.getElementById("pRawRows").textContent = (cl.raw_1min_rows ?? pm.total_1min_rows ?? 0).toLocaleString();
+  document.getElementById("pNullDropped").textContent = `${cl.dropped_null_1min_rows ?? 0} null rows dropped`;
+  document.getElementById("pRawHours").textContent = cl.raw_hours ?? "—";
+  document.getElementById("pInterpDropped").textContent = cl.dropped_interpolated_hours ?? 0;
+  document.getElementById("pShutdownDropped").textContent = cl.dropped_shutdown_hours ?? 0;
+  document.getElementById("pCleanHours").textContent = cl.cleaned_hours ?? ds.hours ?? "—";
+  document.getElementById("pClassDist").textContent = ds.good_hours != null
+    ? `${ds.good_hours} GOOD · ${ds.high_hours ?? 0} HIGH · ${ds.low_hours ?? 0} LOW`
+    : "—";
+
+  const raw = pm.raw_parameters || [];
+  const groups = Array.from(new Set(raw.map((p) => p.group)));
+  const sel = document.getElementById("paramGroupFilter");
+  sel.innerHTML = `<option value="ALL">All Groups (${raw.length})</option>` +
+    groups.map((g) => `<option value="${g}">${g}</option>`).join("");
+
+  renderParametersTable();
+
+  const eng = pm.engineered_features || [];
+  document.getElementById("engParamsBody").innerHTML = eng
+    .map(
+      (f) => `
+      <tr>
+        <td style="font-family:var(--mono);font-weight:600">${f.name}</td>
+        <td>${f.group}</td>
+        <td><span class="badge ${f.mode === "Mode A + B" ? "badge-good" : "badge-neutral"}">${f.mode}</span></td>
+        <td style="font-family:var(--mono)">${f.formula}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+// ---------------------------------------------------------------------------
 // Files & Modal Preview
 // ---------------------------------------------------------------------------
 function renderFiles() {
@@ -631,6 +715,8 @@ document.addEventListener("DOMContentLoaded", () => {
   setupTabs();
   document.getElementById("predSearch").addEventListener("input", renderHourlyTable);
   document.getElementById("predFilter").addEventListener("change", renderHourlyTable);
+  document.getElementById("paramSearch").addEventListener("input", renderParametersTable);
+  document.getElementById("paramGroupFilter").addEventListener("change", renderParametersTable);
   document.getElementById("predictForm").addEventListener("submit", submitPrediction);
   document.getElementById("resetMediansBtn").addEventListener("click", () => {
     let filled = 0;
