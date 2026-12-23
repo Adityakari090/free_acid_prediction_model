@@ -33,6 +33,7 @@ METRICS_PATH = os.path.join(BASE_DIR, "metrics_summary.json")
 ARTIFACT_PATH = os.path.join(BASE_DIR, "model_artifact.json")
 PREDICTIONS_PATH = os.path.join(BASE_DIR, "hourly_predictions.csv")
 RAW_DATA_PATH = os.path.join(BASE_DIR, "raw_data.csv")
+CLEANED_DATA_PATH = os.path.join(BASE_DIR, "cleaned_data.csv")
 TRAIN_SCRIPT = os.path.join(BASE_DIR, "train_and_predict.py")
 
 FILE_CATALOG: List[Dict[str, str]] = [
@@ -90,6 +91,200 @@ ALLOWED_FILES = {item["name"]: item for item in FILE_CATALOG}
 # Cache for sample hourly presets derived from raw_data.csv
 _SAMPLE_CACHE: Optional[List[Dict[str, Any]]] = None
 _PARAMS_CACHE: Optional[Dict[str, Any]] = None
+_GUIDE_CACHE: Optional[Dict[str, Any]] = None
+
+GUIDE_SPECS: List[Dict[str, Any]] = [
+    {
+        "tag": "acid_to_rock_ratio",
+        "label": "SA / Rock Ratio",
+        "unit": "ratio",
+        "category": "Acid Balance",
+        "priority": "High",
+        "role": "Primary chemistry balance between sulfuric acid (FI2801) and rock feed (TOTAL-ROCK). Note: plant data GOOD hours sit higher (IQR 0.480–0.499) than the textbook 0.45–0.47 band.",
+        "action_when_high": "Verify rock feed meter and lab sulfate calibration; in historical data HIGH Free Acid (>2.5) coincided with LOWER SA/Rock (med 0.475 vs 0.488 in GOOD). Trim excess swings and align SA/Rock toward the GOOD median (~0.488) while confirming lab trend.",
+        "action_when_low": "Check for over-acidification or rock feed drop; stabilize rock feed and adjust SA/Rock smoothly back into the GOOD window (~0.480–0.499).",
+    },
+    {
+        "tag": "FI2801.PV",
+        "label": "Total H2SO4 Flow",
+        "unit": "T/hr",
+        "category": "Acid Balance",
+        "priority": "High",
+        "role": "Total sulfuric acid feed entering Attack Reactors A and B.",
+        "action_when_high": "Hold steady and tune FI2801 alongside TOTAL-ROCK so SA/Rock stays smooth without sudden step changes (avoid chasing 2–3 hr lab lag).",
+        "action_when_low": "Check acid pump/valve stability and match FI2801 closely to current rock feed rate.",
+    },
+    {
+        "tag": "TOTAL-ROCK.PV",
+        "label": "Total Rock Feed",
+        "unit": "T/hr",
+        "category": "Feed & Throughput",
+        "priority": "High",
+        "role": "Total phosphate rock fed to digestion. Sudden rock spikes cause unreacted rock or sulfate swings.",
+        "action_when_high": "Stabilize rock feed near GOOD operating band (~94–103 T/hr); avoid pushing rock above acid supply capacity during off-spec hours.",
+        "action_when_low": "Ensure rock weigh-feeder isn't starving or bridging; ramp smoothly to match target SA flow.",
+    },
+    {
+        "tag": "PRODN-1.PV",
+        "label": "Plant Throughput",
+        "unit": "TPH",
+        "category": "Feed & Throughput",
+        "priority": "High",
+        "role": "Phosphoric acid production throughput (PA2901 PRODN TPH). GOOD hours averaged higher steady throughput than BAD hours.",
+        "action_when_high": "Maintain steady load (~29.3–32.0 TPH) rather than erratic drops; reduce feed variability while correcting chemistry.",
+        "action_when_low": "Keep throughput stable and avoid frequent ramp-ups/downs that amplify off-spec wastage.",
+    },
+    {
+        "tag": "temp_reactor_mean",
+        "label": "Avg Reactor Temp",
+        "unit": "°C",
+        "category": "Temperature",
+        "priority": "High",
+        "role": "Mean temperature across reactor/digester tags (TI2801B, TI2801D, TI2802, TI2804, TI2805). HIGH Free Acid hours ran ~0.6 °C hotter.",
+        "action_when_high": "Increase cooling / flash-cooler duty to bring average reactor temp down toward GOOD median (~81.3 °C, IQR 80.2–82.0 °C).",
+        "action_when_low": "Check reaction exotherm and cooling water flow so reactor doesn't under-react.",
+    },
+    {
+        "tag": "TI2801B.PV",
+        "label": "Reactor B Temp",
+        "unit": "°C",
+        "category": "Temperature",
+        "priority": "Medium",
+        "role": "Attack Reactor B compartment temperature.",
+        "action_when_high": "Bring Reactor B temp down toward ~82.6 °C (IQR 81.5–83.4 °C) by balancing cooling/vacuum.",
+        "action_when_low": "Verify exothermic reaction and acid distribution to Compartment B (FIC2803).",
+    },
+    {
+        "tag": "TI2802.PV",
+        "label": "Digester Temp",
+        "unit": "°C",
+        "category": "Temperature",
+        "priority": "Medium",
+        "role": "Digester tank temperature controlling crystal growth and digestion completion.",
+        "action_when_high": "Trim digester temperature toward ~82.1 °C (IQR 81.1–82.8 °C) to prevent excess heat drift.",
+        "action_when_low": "Ensure steady residence time and sufficient acid-rock heat release.",
+    },
+    {
+        "tag": "temp_reactor_spread",
+        "label": "Reactor Temp Spread",
+        "unit": "°C",
+        "category": "Temperature",
+        "priority": "Medium",
+        "role": "Max − Min temperature difference across compartments (mixing uniformity indicator).",
+        "action_when_high": "Reduce thermal spread toward ≤4.5 °C by balancing acid split (FIC2802/FIC2803) and checking agitator currents.",
+        "action_when_low": "Keep compartments balanced for uniform digestion.",
+    },
+    {
+        "tag": "TDY2806.PV",
+        "label": "LLFC Inlet–Outlet ΔT",
+        "unit": "°C",
+        "category": "Temperature",
+        "priority": "Medium",
+        "role": "Low-Level Flash Cooler temperature drop (cooling efficiency indicator).",
+        "action_when_high": "Optimize LLFC flash cooling & circulation (GA2801-SI) toward GOOD range (3.2–4.4 °C).",
+        "action_when_low": "Inspect flash cooler vacuum and condenser water flow (FI2815).",
+    },
+    {
+        "tag": "PIC2801.PV",
+        "label": "LLFC Vacuum",
+        "unit": "mmHg/units",
+        "category": "Level & Vacuum",
+        "priority": "Medium",
+        "role": "Low-Level Flash Cooler vacuum governing evaporative cooling and slurry temperature.",
+        "action_when_high": "Hold flash cooler vacuum steady inside GOOD window (456–473, med ~463.7).",
+        "action_when_low": "Check condenser cooling water (FI2815) and vacuum leaks to restore target cooling.",
+    },
+    {
+        "tag": "GA2801-SI.PV",
+        "label": "LLFC Pump Speed",
+        "unit": "RPM",
+        "category": "Slurry & Filtration",
+        "priority": "Low",
+        "role": "LLFC circulation pump speed affecting cooling recycle rate.",
+        "action_when_high": "Stabilize circulation speed near GOOD median (~746.6 RPM, IQR 746.4–747.0).",
+        "action_when_low": "Maintain consistent recycle flow through the flash cooler.",
+    },
+    {
+        "tag": "LI2802.PV",
+        "label": "New Digester Level",
+        "unit": "%",
+        "category": "Level & Vacuum",
+        "priority": "Medium",
+        "role": "Digestion tank level controlling slurry residence time before filtration.",
+        "action_when_high": "Maintain level steady in ~83.5–85.1% to protect digestion residence time and prevent spillover.",
+        "action_when_low": "Raise/stabilize level so slurry completes reaction before reaching the filter.",
+    },
+    {
+        "tag": "agitator_abcd_range",
+        "label": "Agitator Load Spread",
+        "unit": "amps",
+        "category": "Agitators",
+        "priority": "Low",
+        "role": "Max − Min current across agitators A–D; flags uneven slurry density or scaling.",
+        "action_when_high": "Inspect compartment with highest/lowest amps; keep spread near ≤19.6 A for uniform mixing.",
+        "action_when_low": "Monitor agitator currents for early scaling or mechanical drag.",
+    },
+    {
+        "tag": "FILT-SPG.PV",
+        "label": "Filter Specific Gravity",
+        "unit": "sp.gr.",
+        "category": "Lab / Quality",
+        "priority": "Medium",
+        "role": "Lab specific gravity of product filtrate (tracks P2O5 concentration & dilution).",
+        "action_when_high": "Keep filter SpG in 1.303–1.320 (med ~1.310); avoid over-concentrating or wash-water imbalance.",
+        "action_when_low": "Check cake wash water and filtration vacuum to avoid diluting product acid.",
+    },
+    {
+        "tag": "SLURRY-SPG.PV",
+        "label": "Slurry Specific Gravity",
+        "unit": "sp.gr.",
+        "category": "Lab / Quality",
+        "priority": "Medium",
+        "role": "Lab specific gravity of reactor slurry (solids loading indicator).",
+        "action_when_high": "Maintain slurry SpG steady around 1.48–1.50 to prevent poor filtration and gypsum loss.",
+        "action_when_low": "Verify rock feed and return acid (FIC2905) ratio.",
+    },
+    {
+        "tag": "REACT-SOLIDS.PV",
+        "label": "Reactor Solids",
+        "unit": "%",
+        "category": "Lab / Quality",
+        "priority": "Medium",
+        "role": "Percent solids in reactor slurry; governs filterability and P2O5 recovery.",
+        "action_when_high": "Keep solids in ~26.7–28.7% (med ~27.7%) to maximize filtration rate and cut cake losses.",
+        "action_when_low": "Balance return acid recycle and rock feed to avoid low-solids dilution.",
+    },
+    {
+        "tag": "FI2815.PV",
+        "label": "Condenser Water Flow",
+        "unit": "m³/hr",
+        "category": "Slurry & Filtration",
+        "priority": "Low",
+        "role": "Cooling water supply to condenser supporting flash cooler vacuum.",
+        "action_when_high": "Keep CWS flow in 960–983 to maintain stable vacuum without thermal oscillation.",
+        "action_when_low": "Check CWS header pressure/valves to support flash cooling duty.",
+    },
+    {
+        "tag": "FIC2902.PV",
+        "label": "Filter Feed Slurry",
+        "unit": "m³/hr",
+        "category": "Slurry & Filtration",
+        "priority": "Low",
+        "role": "Slurry feed rate sent to the vacuum filter.",
+        "action_when_high": "Keep filter feed steady (380–402) to preserve cake washing efficiency and lower soluble P2O5 loss.",
+        "action_when_low": "Match filter feed smoothly to digester level (LI2802).",
+    },
+    {
+        "tag": "acid_split_ratio",
+        "label": "Acid Split (A / A+B)",
+        "unit": "ratio",
+        "category": "Acid Balance",
+        "priority": "Low",
+        "role": "Fraction of H2SO4 routed to Attack Reactor A vs total (A+B).",
+        "action_when_high": "Hold split steady at ~0.400 (40% Reactor A / 60% Reactor B) to avoid local hot spots.",
+        "action_when_low": "Re-center acid split at ~0.400 for balanced A/B exotherm.",
+    },
+]
 
 DEAD_TAGS = {"FIC2905A.PV", "GA2901A-AI.PV", "GA2901A-SI.PV"}
 CLIP_ZERO_TAGS = {"FIC2804.PV", "FIC2805.PV", "GD2801A-AI.PV"}
@@ -155,6 +350,342 @@ ENGINEERED_CATALOG: List[Dict[str, str]] = [
     {"name": "free_acid_diff1", "group": "Target Lag", "mode": "Mode B Only", "formula": "free_acid_lag1 − free_acid_lag2"},
     {"name": "hours_since_fa_change", "group": "Target Lag", "mode": "Mode B Only", "formula": "Consecutive hours since lab value changed"},
 ]
+
+
+def _quantile(sorted_vals: List[float], q: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    pos = q * (len(sorted_vals) - 1)
+    lo = int(math.floor(pos))
+    hi = min(len(sorted_vals) - 1, lo + 1)
+    frac = pos - lo
+    return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
+
+
+def compute_good_operating_guide() -> Dict[str, Any]:
+    """Derive empirical GOOD vs BAD operating parameter bands and profit/wastage context from cleaned_data.csv."""
+    global _GUIDE_CACHE
+    if _GUIDE_CACHE is not None:
+        return _GUIDE_CACHE
+
+    metrics = load_json(METRICS_PATH) if os.path.exists(METRICS_PATH) else {}
+    proc_ctx = metrics.get("process_context", {})
+    pa_price_inr = float(proc_ctx.get("pa_price_per_mt_inr", 150000))
+    artifact = load_json(ARTIFACT_PATH) if os.path.exists(ARTIFACT_PATH) else {}
+    rule = artifact.get("classification_rule", {"GOOD_LOW": 1.7, "GOOD_HIGH": 2.5})
+    low_spec, high_spec = float(rule["GOOD_LOW"]), float(rule["GOOD_HIGH"])
+
+    good_cols: Dict[str, List[float]] = defaultdict(list)
+    high_cols: Dict[str, List[float]] = defaultdict(list)
+    low_cols: Dict[str, List[float]] = defaultdict(list)
+    good_hours = high_hours = low_hours = 0
+
+    if os.path.exists(CLEANED_DATA_PATH):
+        with open(CLEANED_DATA_PATH, "r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                try:
+                    fa = float(row["FREE-ACID.PV"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if not math.isfinite(fa):
+                    continue
+                if fa < low_spec:
+                    low_hours += 1
+                    bucket = low_cols
+                elif fa > high_spec:
+                    high_hours += 1
+                    bucket = high_cols
+                else:
+                    good_hours += 1
+                    bucket = good_cols
+                for spec in GUIDE_SPECS:
+                    tag = spec["tag"]
+                    raw = row.get(tag, "")
+                    if raw in ("", None):
+                        continue
+                    try:
+                        v = float(raw)
+                    except ValueError:
+                        continue
+                    if math.isfinite(v):
+                        bucket[tag].append(v)
+
+    total_hours = good_hours + high_hours + low_hours
+    params_guide: List[Dict[str, Any]] = []
+    for spec in GUIDE_SPECS:
+        tag = spec["tag"]
+        gv = sorted(good_cols.get(tag, []))
+        hv = sorted(high_cols.get(tag, []))
+        lv = sorted(low_cols.get(tag, []))
+        g_q25 = _quantile(gv, 0.25) if gv else None
+        g_med = _quantile(gv, 0.50) if gv else None
+        g_q75 = _quantile(gv, 0.75) if gv else None
+        h_med = _quantile(hv, 0.50) if hv else None
+        l_med = _quantile(lv, 0.50) if lv else None
+        shift = (h_med - g_med) if (h_med is not None and g_med is not None) else None
+        params_guide.append(
+            {
+                **spec,
+                "good_q25": round(g_q25, 4) if g_q25 is not None else None,
+                "good_median": round(g_med, 4) if g_med is not None else None,
+                "good_q75": round(g_q75, 4) if g_q75 is not None else None,
+                "bad_high_median": round(h_med, 4) if h_med is not None else None,
+                "bad_low_median": round(l_med, 4) if l_med is not None else None,
+                "shift_high_vs_good": round(shift, 4) if shift is not None else None,
+            }
+        )
+
+    good_prodn_med = _quantile(sorted(good_cols.get("PRODN-1.PV", [])), 0.50) if good_cols.get("PRODN-1.PV") else 30.6
+    high_prodn_med = _quantile(sorted(high_cols.get("PRODN-1.PV", [])), 0.50) if high_cols.get("PRODN-1.PV") else 30.0
+    prodn_gap_tph = round(good_prodn_med - high_prodn_med, 3)
+
+    # Recent trend & alert feed from hourly_predictions.csv
+    preds = load_predictions()
+    recent_alerts: List[Dict[str, Any]] = []
+    latest_status: Dict[str, Any] = {}
+    if preds:
+        latest = preds[-1]
+        prev = preds[-2] if len(preds) >= 2 else latest
+        prev3 = preds[-4] if len(preds) >= 4 else prev
+        slope_1h = latest["actual_free_acid"] - prev["actual_free_acid"]
+        slope_3h = latest["actual_free_acid"] - prev3["actual_free_acid"]
+        fa_now = latest["actual_free_acid"]
+        if fa_now > high_spec:
+            h_state, sev = "BAD_HIGH", "critical"
+            headline = f"Free Acid is BAD HIGH ({fa_now:.3f}, +{fa_now - high_spec:.3f} above {high_spec}). Take corrective action now."
+        elif fa_now < low_spec:
+            h_state, sev = "BAD_LOW", "critical"
+            headline = f"Free Acid is BAD LOW ({fa_now:.3f}, −{low_spec - fa_now:.3f} below {low_spec}). Take corrective action now."
+        elif fa_now >= high_spec - 0.15 or (fa_now >= high_spec - 0.20 and slope_1h > 0.03):
+            h_state, sev = "WARNING_HIGH", "warn"
+            trend_word = "rising near" if slope_1h > 0.01 else "near"
+            headline = f"Free Acid is going BAD ({trend_word} upper spec: {fa_now:.3f}). Adjust proactively before crossing {high_spec}."
+        elif fa_now <= low_spec + 0.15 or (fa_now <= low_spec + 0.20 and slope_1h < -0.03):
+            h_state, sev = "WARNING_LOW", "warn"
+            trend_word = "dropping near" if slope_1h < -0.01 else "near"
+            headline = f"Free Acid is going BAD ({trend_word} lower spec: {fa_now:.3f}). Adjust proactively before crossing {low_spec}."
+        else:
+            h_state, sev = "GOOD", "ok"
+            headline = f"Free Acid is GOOD ({fa_now:.3f}) within [{low_spec}, {high_spec}]. Hold steady."
+        latest_status = {
+            "hour": latest["hour"],
+            "actual_free_acid": round(fa_now, 4),
+            "pred_best": round(latest["pred_best"], 4),
+            "health_state": h_state,
+            "severity": sev,
+            "headline": headline,
+            "slope_1h": round(slope_1h, 4),
+            "slope_3h": round(slope_3h, 4),
+        }
+
+        for r in reversed(preds[-48:]):
+            fa = r["actual_free_acid"]
+            if fa > high_spec:
+                st, act = "BAD_HIGH", "Check SA/Rock vs 0.488 GOOD band; lower reactor temp & trim excess variability"
+            elif fa < low_spec:
+                st, act = "BAD_LOW", "Verify rock feed & acid metering; ease excess SA swing"
+            elif fa >= high_spec - 0.15:
+                st, act = "WARNING_HIGH", "Early drift up: tighten temp/vacuum & verify FI2801/TOTAL-ROCK ratio"
+            elif fa <= low_spec + 0.15:
+                st, act = "WARNING_LOW", "Early drift down: stabilize SA & rock feeds"
+            else:
+                continue
+            recent_alerts.append(
+                {
+                    "hour": r["hour"],
+                    "actual_free_acid": round(fa, 4),
+                    "pred_best": round(r["pred_best"], 4),
+                    "state": st,
+                    "action": act,
+                }
+            )
+            if len(recent_alerts) >= 12:
+                break
+
+    bad_hours = high_hours + low_hours
+    _GUIDE_CACHE = {
+        "rule": {"GOOD_LOW": low_spec, "GOOD_HIGH": high_spec},
+        "summary": {
+            "total_hours": total_hours,
+            "good_hours": good_hours,
+            "bad_hours": bad_hours,
+            "bad_high_hours": high_hours,
+            "bad_low_hours": low_hours,
+            "good_pct": round((good_hours / total_hours) * 100.0, 1) if total_hours else 0.0,
+            "bad_pct": round((bad_hours / total_hours) * 100.0, 1) if total_hours else 0.0,
+            "good_median_prodn_tph": round(good_prodn_med, 2),
+            "bad_high_median_prodn_tph": round(high_prodn_med, 2),
+            "observed_prodn_gap_tph": prodn_gap_tph,
+        },
+        "latest_status": latest_status,
+        "parameters": params_guide,
+        "recent_alerts": recent_alerts,
+        "playbooks": {
+            "when_going_bad_high": [
+                "Trim reactor temperature toward ~81.3 °C (IQR 80.2–82.0 °C) by improving flash cooling (PIC2801 / TDY2806 / FI2815).",
+                "Cross-check SA/Rock ratio (FI2801 ÷ TOTAL-ROCK) against the empirical GOOD window (0.480–0.499) and verify lab sulfate/analyzer calibration.",
+                "Hold rock feed (TOTAL-ROCK) and plant throughput (PRODN-1) steady — avoid reactive step changes that overshoot 2–3 hours later.",
+                "Request a confirmation lab sample earlier than the usual 2–3 hour hold so drift is caught before crossing 2.5.",
+            ],
+            "when_going_bad_low": [
+                "Check for sudden rock feed drops, bridging, or H2SO4 over-dosing on FI2801 / FIC2802 / FIC2803.",
+                "Stabilize the acid split ratio near 0.400 (40% Reactor A / 60% Reactor B) and watch agitator amps for uneven mixing.",
+                "Hold throughput steady and bring SA/Rock smoothly back toward the GOOD median (~0.488).",
+                "Verify digester level (LI2802) stays within 83.5–85.1% so reaction residence time is preserved.",
+            ],
+            "reduce_wastage": [
+                "Stop hunting/over-correcting: make small, single-variable trims (≤0.5–1% per step) and wait one residence time before the next move.",
+                "Protect filtration recovery during BAD hours: hold filter feed (FIC2902: 380–402), reactor solids (26.7–28.7%), and filter SpG (1.303–1.320) steady to minimize soluble P2O5 lost in gypsum cake.",
+                "Do not dump or spike raw materials: avoid pushing excess rock/acid while Free Acid is unstable — off-spec swings waste both H2SO4 and rock.",
+                "Flag off-spec batches early for controlled blending back with GOOD acid instead of downgrading or reworking large volumes.",
+                "Keep a tighter lab check cadence (hourly spot check) whenever Free Acid enters the warning band (1.70–1.85 or 2.35–2.50).",
+            ],
+            "maximize_profit": [
+                "Keep Free Acid inside the GOOD band [1.7–2.5] consistently to protect acid yield, product quality, and steady plant output.",
+                "Maintain steady, higher throughput during GOOD operation instead of running erratic ramp-ups and turndowns during off-spec swings.",
+                "Reduce chemical overuse and rework by correcting early drift inside the warning band rather than waiting for out-of-spec lab results.",
+                "Maintain low reactor temperature spread (≤4.5 °C) and even agitator loads (range ≤19.6 A) to maximize gypsum crystal quality and filter run time.",
+                "Use the 1-hour ML forecast warning band as an early-warning trigger to keep production smooth and minimize unplanned off-spec hours.",
+            ],
+        },
+        "data_note": (
+            "GOOD target bands are computed empirically from the 25th–75th percentile (IQR) of the 286 GOOD hours (1.7–2.5) "
+            "in cleaned_data.csv, compared against the 417 HIGH BAD hours (>2.5). Note: in this plant dataset, GOOD hours "
+            "showed a higher SA/Rock ratio (0.488) than the textbook 0.45–0.47 stoichiometric rule and slightly lower reactor temperatures (~81.3 °C vs 81.9 °C). "
+            "Always confirm chemistry adjustments with your plant engineer and lab sulfate readings."
+        ),
+    }
+    return _GUIDE_CACHE
+
+
+def build_action_recommendations(
+    pred_value: float,
+    lag1: float,
+    lag2: float,
+    feat_values: Dict[str, float],
+    guide: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Build real-time health alert, parameter checks, action list, and profit/wastage context for a prediction."""
+    low_spec = float(guide["rule"]["GOOD_LOW"])
+    high_spec = float(guide["rule"]["GOOD_HIGH"])
+    pa_price = float(guide.get("pa_price_per_mt_inr", 150000))
+    slope = pred_value - lag1
+    trend = "RISING" if slope > 0.025 else ("FALLING" if slope < -0.025 else "STABLE")
+
+    if pred_value > high_spec:
+        state, severity = "BAD_HIGH", "critical"
+        headline = f"ALERT: Predicted Free Acid {pred_value:.3f} is BAD HIGH (+{pred_value - high_spec:.3f} above {high_spec})."
+        direction = "high"
+    elif pred_value < low_spec:
+        state, severity = "BAD_LOW", "critical"
+        headline = f"ALERT: Predicted Free Acid {pred_value:.3f} is BAD LOW (−{low_spec - pred_value:.3f} below {low_spec})."
+        direction = "low"
+    elif pred_value >= high_spec - 0.15 or (pred_value >= high_spec - 0.20 and slope > 0.03):
+        state, severity = "WARNING_HIGH", "warn"
+        trend_word = "trending toward" if slope > 0.01 else "near"
+        headline = f"WARNING: Free Acid {pred_value:.3f} is going BAD ({trend_word} upper spec {high_spec})."
+        direction = "high"
+    elif pred_value <= low_spec + 0.15 or (pred_value <= low_spec + 0.20 and slope < -0.03):
+        state, severity = "WARNING_LOW", "warn"
+        trend_word = "trending toward" if slope < -0.01 else "near"
+        headline = f"WARNING: Free Acid {pred_value:.3f} is going BAD ({trend_word} lower spec {low_spec})."
+        direction = "low"
+    else:
+        state, severity = "GOOD", "ok"
+        headline = f"OK: Predicted Free Acid {pred_value:.3f} is inside GOOD target band [{low_spec}, {high_spec}]."
+        direction = "ok"
+
+    checks: List[Dict[str, Any]] = []
+    out_of_band_actions: List[Dict[str, str]] = []
+    for p in guide.get("parameters", []):
+        tag = p["tag"]
+        val = feat_values.get(tag)
+        q25, med, q75 = p["good_q25"], p["good_median"], p["good_q75"]
+        if val is None or q25 is None or q75 is None:
+            continue
+        if val < q25:
+            p_status = "LOW"
+            delta = round(med - val, 4)
+            move = f"Raise by ~{delta} toward {med}"
+        elif val > q75:
+            p_status = "HIGH"
+            delta = round(val - med, 4)
+            move = f"Reduce by ~{delta} toward {med}"
+        else:
+            p_status = "ON_TARGET"
+            delta = 0.0
+            move = "Hold inside GOOD band"
+        checks.append(
+            {
+                "tag": tag,
+                "label": p["label"],
+                "unit": p["unit"],
+                "priority": p["priority"],
+                "current": round(val, 4),
+                "good_q25": q25,
+                "good_median": med,
+                "good_q75": q75,
+                "status": p_status,
+                "adjustment": move,
+            }
+        )
+        if p_status != "ON_TARGET" and p["priority"] in ("High", "Medium"):
+            reason = p["action_when_high"] if direction == "high" else (
+                p["action_when_low"] if direction == "low" else move
+            )
+            out_of_band_actions.append(
+                {
+                    "tag": tag,
+                    "label": p["label"],
+                    "priority": p["priority"],
+                    "status": p_status,
+                    "move": move,
+                    "detail": reason,
+                }
+            )
+
+    # Sort out-of-band actions High priority first
+    prio_rank = {"High": 0, "Medium": 1, "Low": 2}
+    out_of_band_actions.sort(key=lambda x: prio_rank.get(x["priority"], 3))
+
+    if direction == "high":
+        actions = [a["move"] + f" ({a['label']})" for a in out_of_band_actions[:4]]
+        for tip in guide["playbooks"]["when_going_bad_high"]:
+            if len(actions) >= 6:
+                break
+            actions.append(tip)
+        waste_tips = guide["playbooks"]["reduce_wastage"][:3]
+    elif direction == "low":
+        actions = [a["move"] + f" ({a['label']})" for a in out_of_band_actions[:4]]
+        for tip in guide["playbooks"]["when_going_bad_low"]:
+            if len(actions) >= 6:
+                break
+            actions.append(tip)
+        waste_tips = guide["playbooks"]["reduce_wastage"][:3]
+    else:
+        actions = [
+            "Hold SA/Rock ratio, reactor temperature, and throughput steady inside the GOOD band.",
+            "Continue monitoring 1-hour forecast; act proactively if Free Acid rises above 2.35 or drops below 1.85.",
+        ]
+        if out_of_band_actions:
+            actions.append(f"Minor watch item: {out_of_band_actions[0]['label']} is {out_of_band_actions[0]['status']} ({out_of_band_actions[0]['move']}).")
+        waste_tips = [
+            "Maintain steady filtration conditions (FI2815, FIC2902, FILT-SPG) to lock in high P2O5 recovery.",
+            "Avoid unnecessary setpoint moves while chemistry is centered in [1.7, 2.5].",
+        ]
+
+    return {
+        "health_state": state,
+        "severity": severity,
+        "trend": trend,
+        "delta_from_lag1": round(slope, 4),
+        "headline": headline,
+        "out_of_band_count": sum(1 for c in checks if c["status"] != "ON_TARGET"),
+        "parameter_checks": checks,
+        "actions": actions,
+        "waste_reduction_tips": waste_tips,
+    }
 
 
 def get_dataset_parameters() -> Dict[str, Any]:
@@ -517,14 +1048,36 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
             reason = f"Within target band [{low}, {high}]"
         return {"value": round(val, 4), "status": status, "reason": reason}
 
-    # Stoichiometric SA advisory based on 45-47 T/hr SA per 100 T/hr Rock
-    sa_ratio = feat_values.get("acid_to_rock_ratio", med_map.get("acid_to_rock_ratio", 0.46))
+    # Empirical GOOD operating band vs BAD guidance
+    guide = compute_good_operating_guide()
+    guidance = build_action_recommendations(pred_blend, lag1, lag2, feat_values, guide)
+
+    # Stoichiometric SA advisory aligned with BOTH textbook 0.45-0.47 and empirical GOOD IQR
+    sa_ratio = feat_values.get("acid_to_rock_ratio", med_map.get("acid_to_rock_ratio", 0.48))
     if sa_ratio < 0.45:
-        sa_advisory = {"status": "UNDER_DOSED", "ratio": round(sa_ratio, 4), "note": "Below 0.45 SA/Rock band (45 T/hr per 100 T/hr Rock)"}
-    elif sa_ratio > 0.47:
-        sa_advisory = {"status": "EXCESS_SA", "ratio": round(sa_ratio, 4), "note": "Above 0.47 SA/Rock band (47 T/hr per 100 T/hr Rock) — raises Free Acid"}
+        sa_advisory = {
+            "status": "UNDER_DOSED",
+            "ratio": round(sa_ratio, 4),
+            "note": "Below 0.45 textbook SA/Rock floor and below empirical GOOD IQR (0.480–0.499).",
+        }
+    elif sa_ratio > 0.50:
+        sa_advisory = {
+            "status": "HIGH_RATIO",
+            "ratio": round(sa_ratio, 4),
+            "note": "Above empirical GOOD IQR (0.480–0.499) and 0.47 textbook ref — verify lab sulfate.",
+        }
+    elif 0.48 <= sa_ratio <= 0.499:
+        sa_advisory = {
+            "status": "ON_TARGET",
+            "ratio": round(sa_ratio, 4),
+            "note": "Inside empirical GOOD plant IQR (0.480–0.499; textbook ref is 0.45–0.47).",
+        }
     else:
-        sa_advisory = {"status": "ON_TARGET", "ratio": round(sa_ratio, 4), "note": "Within 0.45–0.47 stoichiometric SA/Rock band"}
+        sa_advisory = {
+            "status": "WATCH",
+            "ratio": round(sa_ratio, 4),
+            "note": "Inside/near 0.45–0.47 textbook ref; note plant GOOD hours clustered at 0.480–0.499.",
+        }
 
     def get_eng(key: str, digits: int = 4) -> float:
         idx = features.index(key) if key in features else -1
@@ -542,6 +1095,7 @@ def run_inference(payload: Dict[str, Any]) -> Dict[str, Any]:
         },
         "primary": band_info(pred_blend),
         "sa_advisory": sa_advisory,
+        "guidance": guidance,
         "engineered": {
             "acid_split_ratio": get_eng("acid_split_ratio"),
             "acid_to_rock_ratio": get_eng("acid_to_rock_ratio"),
@@ -687,6 +1241,14 @@ class AppHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 500)
             return
 
+        if path == "/api/action-guide":
+            try:
+                self._send_json(compute_good_operating_guide())
+            except Exception as e:
+                traceback.print_exc()
+                self._send_json({"error": str(e)}, 500)
+            return
+
         if path == "/api/files":
             self._send_json({"files": list_files_meta()})
             return
@@ -756,7 +1318,7 @@ class AppHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, 404)
 
     def do_POST(self) -> None:
-        global _SAMPLE_CACHE, _PARAMS_CACHE
+        global _SAMPLE_CACHE, _PARAMS_CACHE, _GUIDE_CACHE
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
 
@@ -821,6 +1383,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 )
                 _SAMPLE_CACHE = None
                 _PARAMS_CACHE = None
+                _GUIDE_CACHE = None
                 self._send_json(
                     {
                         "returncode": proc.returncode,

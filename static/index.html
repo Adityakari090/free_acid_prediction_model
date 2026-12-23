@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PAP-02 Free Acid Prediction &amp; Monitoring</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 
 <body>
@@ -39,6 +39,14 @@
               d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
           </svg>
           Live Predictor
+        </button>
+        <button class="nav-btn" data-tab="guide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+          Control
         </button>
         <button class="nav-btn" data-tab="hourly">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -93,6 +101,10 @@
           <div class="spec-val"><span class="badge badge-good">GOOD</span> 1.7 – 2.5</div>
           <div class="spec-val"><span class="badge badge-bad">BAD</span> &lt; 1.7 or &gt; 2.5</div>
         </div>
+        <div class="theme-toggle" role="group" aria-label="Color theme">
+          <button type="button" class="theme-btn active" data-theme-choice="light">Light</button>
+          <button type="button" class="theme-btn" data-theme-choice="dark">Dark</button>
+        </div>
         <button id="retrainBtn" class="btn btn-outline btn-full">Re-run Pipeline</button>
         <div id="retrainStatus" class="retrain-status"></div>
       </div>
@@ -114,6 +126,19 @@
 
       <!-- TAB 1: Overview -->
       <section id="tab-overview" class="tab-panel active">
+        <div id="overviewAlertBanner" class="alert-banner alert-ok">
+          <div class="alert-main">
+            <span class="alert-pill" id="ovAlertPill">CHECKING</span>
+            <div>
+              <div class="alert-title" id="ovAlertTitle">Loading latest Free Acid health status...</div>
+              <div class="alert-sub" id="ovAlertSub">Monitoring target band 1.7 – 2.5 and early drift warnings.</div>
+            </div>
+          </div>
+          <div class="alert-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="ovOpenGuideBtn">Open Action Guide</button>
+          </div>
+        </div>
+
         <div class="kpi-grid">
           <div class="kpi-card">
             <div class="kpi-label">Best RMSE</div>
@@ -347,6 +372,190 @@
             </div>
           </div>
         </div>
+
+        <div id="liveAlertBanner" class="alert-banner alert-ok">
+          <div class="alert-main">
+            <span class="alert-pill" id="liveAlertPill">READY</span>
+            <div>
+              <div class="alert-title" id="liveAlertTitle">Run a prediction to see live alerts &amp; action recommendations.</div>
+              <div class="alert-sub" id="liveAlertSub">Automatically flags when Free Acid is going bad or out of spec [1.7–2.5].</div>
+            </div>
+          </div>
+          <div class="alert-actions">
+            <span class="meta-chip" id="liveTrendChip">Trend: —</span>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Recommended Actions to Get GOOD Free Acid</h2>
+                <p class="card-desc">Prioritized control moves based on current inputs and empirical GOOD operating window.</p>
+              </div>
+              <span class="badge badge-neutral" id="liveOutOfBandBadge">0 off-band</span>
+            </div>
+            <ul id="liveActionList" class="action-list"></ul>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Waste Reduction &amp; Profit Protection</h2>
+                <p class="card-desc">Suggestions to cut wastage during off-spec hours and support steady, profitable production.</p>
+              </div>
+            </div>
+            <ul id="liveWasteList" class="action-list"></ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Live Parameter Check vs GOOD Band (1.7 – 2.5)</h2>
+              <p class="card-desc">Compares your entered sensor values against the 25th–75th percentile (IQR) of historical GOOD hours.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th>Priority</th>
+                  <th>Current Value</th>
+                  <th>GOOD Range (Q25–Q75)</th>
+                  <th>GOOD Median</th>
+                  <th>Status</th>
+                  <th>Recommended Adjustment</th>
+                </tr>
+              </thead>
+              <tbody id="liveParamChecksBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: Control & Profit Guide -->
+      <section id="tab-guide" class="tab-panel">
+        <div id="guideAlertBanner" class="alert-banner alert-ok">
+          <div class="alert-main">
+            <span class="alert-pill" id="guideAlertPill">STATUS</span>
+            <div>
+              <div class="alert-title" id="guideAlertTitle">Loading Free Acid operating status...</div>
+              <div class="alert-sub" id="guideAlertSub">—</div>
+            </div>
+          </div>
+          <div class="alert-actions">
+            <span class="meta-chip" id="guideSlopeChip">1h Δ: —</span>
+            <button type="button" class="btn btn-primary btn-sm" id="guideGoPredictBtn">Test in Live Predictor</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">GOOD Hours</div>
+            <div class="kpi-value" id="gGoodPct">—</div>
+            <div class="kpi-sub" id="gGoodSub">— hours in [1.7–2.5]</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">BAD Hours</div>
+            <div class="kpi-value" id="gBadPct">—</div>
+            <div class="kpi-sub" id="gBadSub">— high · — low</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">GOOD Throughput</div>
+            <div class="kpi-value" id="gGoodTph">—</div>
+            <div class="kpi-sub">Median TPH in GOOD</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">BAD Throughput</div>
+            <div class="kpi-value" id="gBadTph">—</div>
+            <div class="kpi-sub">Median TPH in BAD</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Throughput Gap</div>
+            <div class="kpi-value" id="gTphGap">—</div>
+            <div class="kpi-sub">GOOD − BAD median TPH</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card playbook-card playbook-high">
+            <h3>Action When Going BAD High (&gt; 2.5)</h3>
+            <ul id="pbHighList" class="action-list"></ul>
+          </div>
+          <div class="card playbook-card playbook-low">
+            <h3>Action When Going BAD Low (&lt; 1.7)</h3>
+            <ul id="pbLowList" class="action-list"></ul>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card playbook-card playbook-waste">
+            <h3>How to Reduce Wastage During BAD Hours</h3>
+            <ul id="pbWasteList" class="action-list"></ul>
+          </div>
+          <div class="card playbook-card playbook-profit">
+            <h3>How to Maximize Production Profit</h3>
+            <ul id="pbProfitList" class="action-list"></ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Parameters to Get GOOD Free Acid (1.7 – 2.5)</h2>
+              <p class="card-desc">Derived directly from the 286 GOOD hours vs 417 HIGH BAD hours in <code>cleaned_data.csv</code>.</p>
+            </div>
+            <div class="table-controls">
+              <input type="text" id="guideSearch" class="input" placeholder="Search parameter or tag..." />
+              <select id="guideCatFilter" class="input">
+                <option value="ALL">All Categories</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th>Tag</th>
+                  <th>Category</th>
+                  <th>Priority</th>
+                  <th>GOOD Target (Q25–Q75)</th>
+                  <th>GOOD Median</th>
+                  <th>BAD High Med</th>
+                  <th>Shift (High − Good)</th>
+                  <th>Action When Going High</th>
+                </tr>
+              </thead>
+              <tbody id="guideParamsBody"></tbody>
+            </table>
+          </div>
+          <div class="callout callout-info" id="guideDataNote" style="margin-top:14px"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Recent Going-Bad &amp; Out-of-Spec Alerts</h2>
+              <p class="card-desc">Latest warning and BAD hours detected in the last 48 test hours of <code>hourly_predictions.csv</code>.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Hour</th>
+                  <th>Actual FA</th>
+                  <th>Predicted FA</th>
+                  <th>State</th>
+                  <th>Recommended Action</th>
+                </tr>
+              </thead>
+              <tbody id="guideAlertsBody"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <!-- TAB 3: Hourly Predictions Table -->
@@ -459,7 +668,8 @@
           <div class="card-header">
             <div>
               <h2>Raw PI Dataset Parameters (34 Tags)</h2>
-              <p class="card-desc">Every tag from <code>raw_data.csv</code> with Coromandel description, cleaning status, and live statistics.</p>
+              <p class="card-desc">Every tag from <code>raw_data.csv</code> with Coromandel description, cleaning
+                status, and live statistics.</p>
             </div>
             <div class="table-controls">
               <input type="text" id="paramSearch" class="input" placeholder="Search tag or description..." />
@@ -494,7 +704,8 @@
           <div class="card-header">
             <div>
               <h2>Engineered Domain &amp; Time-Lag Features (22 Features)</h2>
-              <p class="card-desc">Stoichiometric chemistry ratios, reactor compartment stats, residence-time lags, and target lab lags.</p>
+              <p class="card-desc">Stoichiometric chemistry ratios, reactor compartment stats, residence-time lags, and
+                target lab lags.</p>
             </div>
           </div>
           <div class="table-wrap">
@@ -547,7 +758,8 @@
           <div class="card-header">
             <div>
               <h2>2×2 Confusion Matrix (GOOD [1.7–2.5] vs BAD)</h2>
-              <p class="card-desc">Inspect exact classification counts and rates across all 24 models on the chronological CV test hours.</p>
+              <p class="card-desc">Inspect exact classification counts and rates across all 24 models on the
+                chronological CV test hours.</p>
             </div>
             <div class="table-controls">
               <select id="cmTabModelSelect" class="input"></select>
@@ -629,7 +841,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 
 </html>

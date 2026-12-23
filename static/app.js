@@ -3,6 +3,7 @@ const STATE = {
   predictions: [],
   samples: [],
   parameters: null,
+  guide: null,
   medians: {},
   allFeatures: [],
 };
@@ -40,6 +41,7 @@ const ENGINEERED_AUTO = new Set([
 const TAB_TITLES = {
   overview: ["Overview Dashboard", "Coromandel International Ltd. Vizag PAP-02 Reactor-1 · Hourly Free Acid Monitoring"],
   predict: ["Live Predictor", "Enter hourly sensor readings to predict Free Acid and GOOD/BAD status"],
+  guide: ["Control", "Target parameters for GOOD Free Acid, bad-trend alerts, waste reduction & profit suggestions"],
   hourly: ["Hourly Predictions", "Out-of-fold chronological test predictions from hourly_predictions.csv"],
   metrics: ["Models & Metrics", "Side-by-side Mode A (Soft-Sensor) and Mode B (1-Hour Forecasting) evaluation"],
   parameters: ["Dataset Parameters", "All 34 PI sensor/lab tags, cleaning breakdown, and 22 engineered & lag features"],
@@ -62,21 +64,58 @@ function badge(status) {
   return `<span class="badge ${cls}">${status}</span>`;
 }
 
+function stateBadge(state) {
+  if (state === "GOOD" || state === "ON_TARGET") return `<span class="badge badge-good">${state}</span>`;
+  if (state.startsWith("WARNING") || state === "WATCH") return `<span class="badge badge-warn">${state}</span>`;
+  return `<span class="badge badge-bad">${state}</span>`;
+}
+
+function switchTab(tab) {
+  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
+  const [title, sub] = TAB_TITLES[tab] || ["Dashboard", ""];
+  document.getElementById("pageTitle").textContent = title;
+  document.getElementById("pageSubtitle").textContent = sub;
+}
+
+// ---------------------------------------------------------------------------
+// Theme Toggle (Light / Dark)
+// ---------------------------------------------------------------------------
+function isDarkTheme() {
+  return document.documentElement.dataset.theme === "dark";
+}
+
+function applyTheme(theme) {
+  const mode = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = mode;
+  try {
+    localStorage.setItem("pap02_theme", mode);
+  } catch (_) {}
+  document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.themeChoice === mode);
+  });
+  if (STATE.predictions && STATE.predictions.length) {
+    renderForecastChart();
+  }
+}
+
+function setupThemeToggle() {
+  let saved = "light";
+  try {
+    saved = localStorage.getItem("pap02_theme") || "light";
+  } catch (_) {}
+  applyTheme(saved);
+  document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Tabs
 // ---------------------------------------------------------------------------
 function setupTabs() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tab = btn.dataset.tab;
-      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById(`tab-${tab}`).classList.add("active");
-      const [title, sub] = TAB_TITLES[tab] || ["Dashboard", ""];
-      document.getElementById("pageTitle").textContent = title;
-      document.getElementById("pageSubtitle").textContent = sub;
-    });
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 }
 
@@ -84,11 +123,12 @@ function setupTabs() {
 // Load Initial Data
 // ---------------------------------------------------------------------------
 async function loadAll() {
-  const [ovRes, prRes, smRes, pmRes] = await Promise.all([
+  const [ovRes, prRes, smRes, pmRes, gdRes] = await Promise.all([
     fetch("/api/overview"),
     fetch("/api/predictions"),
     fetch("/api/sample-hours"),
     fetch("/api/dataset-parameters"),
+    fetch("/api/action-guide"),
   ]);
   STATE.overview = await ovRes.json();
   const prData = await prRes.json();
@@ -96,6 +136,8 @@ async function loadAll() {
   const smData = await smRes.json();
   STATE.samples = smData.samples || [];
   STATE.parameters = await pmRes.json();
+  const gdData = await gdRes.json().catch(() => null);
+  STATE.guide = gdRes.ok && gdData && !gdData.error && gdData.summary ? gdData : null;
 
   const artifact = STATE.overview.artifact || {};
   const feats = artifact.forecast_features || [];
@@ -109,6 +151,7 @@ async function loadAll() {
   renderHourlyTable();
   renderMetrics();
   renderParameters();
+  renderGuideTab();
   renderConfusionMatrixTab();
   renderFiles();
   buildPredictorForm();
@@ -218,29 +261,41 @@ function renderForecastChart() {
 
   const xTicks = [0, Math.floor(data.length / 4), Math.floor(data.length / 2), Math.floor((3 * data.length) / 4), data.length - 1];
 
+  const dark = isDarkTheme();
+  const cGoodFill = dark ? "rgba(74,222,128,0.12)" : "rgba(22,163,74,0.09)";
+  const cGoodLine = dark ? "rgba(74,222,128,0.55)" : "rgba(22,163,74,0.55)";
+  const cGrid = dark ? "#2e2e2b" : "#e4e4df";
+  const cAxis = dark ? "#a8a8a1" : "#6b6863";
+  const cActual = dark ? "#60a5fa" : "#2563eb";
+  const cBest = dark ? "#4ade80" : "#16a34a";
+  const cLag = dark ? "#a1a1aa" : "#64748b";
+  const cRidge = dark ? "#facc15" : "#d97706";
+  const cHoverLine = dark ? "#6b6863" : "#94a3b8";
+  const cDotStroke = dark ? "#181817" : "#ffffff";
+
   svg.innerHTML = `
-    <rect x="${pad.left}" y="${goodTop}" width="${plotW}" height="${Math.max(goodBot - goodTop, 0)}" fill="rgba(34,197,94,0.14)" />
-    <line x1="${pad.left}" y1="${yPos(2.5)}" x2="${W - pad.right}" y2="${yPos(2.5)}" stroke="rgba(74,222,128,0.68)" stroke-width="1.2" stroke-dasharray="5 4" />
-    <line x1="${pad.left}" y1="${yPos(1.7)}" x2="${W - pad.right}" y2="${yPos(1.7)}" stroke="rgba(74,222,128,0.68)" stroke-width="1.2" stroke-dasharray="5 4" />
+    <rect x="${pad.left}" y="${goodTop}" width="${plotW}" height="${Math.max(goodBot - goodTop, 0)}" fill="${cGoodFill}" />
+    <line x1="${pad.left}" y1="${yPos(2.5)}" x2="${W - pad.right}" y2="${yPos(2.5)}" stroke="${cGoodLine}" stroke-width="1.2" stroke-dasharray="5 4" />
+    <line x1="${pad.left}" y1="${yPos(1.7)}" x2="${W - pad.right}" y2="${yPos(1.7)}" stroke="${cGoodLine}" stroke-width="1.2" stroke-dasharray="5 4" />
     ${ticks
       .map(
         (t) => `
-      <line x1="${pad.left}" y1="${yPos(t)}" x2="${W - pad.right}" y2="${yPos(t)}" stroke="rgba(255,255,255,0.14)" />
-      <text x="${pad.left - 8}" y="${yPos(t) + 4}" text-anchor="end" fill="#e5e5e5" font-size="11.5" font-family="ui-monospace,monospace">${t.toFixed(1)}</text>`
+      <line x1="${pad.left}" y1="${yPos(t)}" x2="${W - pad.right}" y2="${yPos(t)}" stroke="${cGrid}" />
+      <text x="${pad.left - 8}" y="${yPos(t) + 4}" text-anchor="end" fill="${cAxis}" font-size="11.5" font-family="ui-monospace,monospace">${t.toFixed(1)}</text>`
       )
       .join("")}
     ${xTicks
       .map(
         (i) => `
-      <text x="${xPos(i)}" y="${H - 12}" text-anchor="middle" fill="#e5e5e5" font-size="11" font-family="ui-monospace,monospace">${data[i].hour.slice(5, 16)}</text>`
+      <text x="${xPos(i)}" y="${H - 12}" text-anchor="middle" fill="${cAxis}" font-size="11" font-family="ui-monospace,monospace">${data[i].hour.slice(5, 16)}</text>`
       )
       .join("")}
-    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="#facc15" stroke-width="1.6" opacity="0.82" />
-    <path d="${pathFor("pred_persistence")}" fill="none" stroke="#d4d4d4" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.88" />
-    <path d="${pathFor("pred_best")}" fill="none" stroke="#4ade80" stroke-width="2.3" />
-    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="#60a5fa" stroke-width="2.6" />
-    <line id="hoverLine" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="rgba(255,255,255,0.45)" stroke-dasharray="3 3" visibility="hidden" />
-    <circle id="hoverDot" cx="0" cy="0" r="5" fill="#60a5fa" stroke="#0f0f0f" stroke-width="2" visibility="hidden" />
+    <path d="${pathFor("pred_ridge250")}" fill="none" stroke="${cRidge}" stroke-width="1.5" opacity="0.82" />
+    <path d="${pathFor("pred_persistence")}" fill="none" stroke="${cLag}" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.85" />
+    <path d="${pathFor("pred_best")}" fill="none" stroke="${cBest}" stroke-width="2.2" />
+    <path d="${pathFor("actual_free_acid")}" fill="none" stroke="${cActual}" stroke-width="2.5" />
+    <line id="hoverLine" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="${cHoverLine}" stroke-dasharray="3 3" visibility="hidden" />
+    <circle id="hoverDot" cx="0" cy="0" r="5" fill="${cActual}" stroke="${cDotStroke}" stroke-width="2" visibility="hidden" />
     <rect x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" id="chartHit" />
   `;
 
@@ -265,12 +320,12 @@ function renderForecastChart() {
 
     tooltip.classList.remove("hidden");
     tooltip.innerHTML = `
-      <div style="color:#f2f2f2;font-weight:600;margin-bottom:4px">${d.hour}</div>
-      <div style="color:#60a5fa">Actual: ${d.actual_free_acid.toFixed(4)} (${d.actual_status})</div>
-      <div style="color:#4ade80">Best:   ${d.pred_best.toFixed(4)} (${d.pred_status_best})</div>
-      <div style="color:#b0b0b0">Lag1:   ${d.pred_persistence.toFixed(4)}</div>
-      <div style="color:#facc15">Ridge:  ${d.pred_ridge250.toFixed(4)}</div>
-      <div style="color:#9a9a9a">AbsErr: ${d.abs_err_best.toFixed(4)}</div>
+      <div style="color:${dark ? "#efefec" : "#1c1917"};font-weight:600;margin-bottom:4px">${d.hour}</div>
+      <div style="color:${cActual}">Actual: ${d.actual_free_acid.toFixed(4)} (${d.actual_status})</div>
+      <div style="color:${cBest}">Best:   ${d.pred_best.toFixed(4)} (${d.pred_status_best})</div>
+      <div style="color:${cLag}">Lag1:   ${d.pred_persistence.toFixed(4)}</div>
+      <div style="color:${cRidge}">Ridge:  ${d.pred_ridge250.toFixed(4)}</div>
+      <div style="color:${cAxis}">AbsErr: ${d.abs_err_best.toFixed(4)}</div>
     `;
     const leftPx = ev.clientX - rect.left + 14;
     const flip = leftPx + 210 > rect.width;
@@ -722,9 +777,53 @@ async function submitPrediction(ev, sourceLabel = "") {
     const adv = data.sa_advisory;
     const advEl = document.getElementById("saAdvisoryBox");
     if (adv && advEl) {
-      const cls = adv.status === "ON_TARGET" ? "on" : adv.status === "EXCESS_SA" ? "high" : "low";
+      const cls = adv.status === "ON_TARGET" ? "on" : adv.status === "WATCH" ? "low" : "high";
+      const badgeCls = adv.status === "ON_TARGET" ? "badge-good" : adv.status === "WATCH" ? "badge-warn" : "badge-bad";
       advEl.className = `sa-advisory ${cls}`;
-      advEl.innerHTML = `<div><strong>SA/Rock Ratio: ${adv.ratio}</strong><div style="font-size:11.5px;color:var(--muted)">${adv.note}</div></div><span class="badge ${adv.status === "ON_TARGET" ? "badge-good" : "badge-bad"}">${adv.status}</span>`;
+      advEl.innerHTML = `<div><strong>SA/Rock Ratio: ${adv.ratio}</strong><div style="font-size:11.5px;color:var(--muted)">${adv.note}</div></div><span class="badge ${badgeCls}">${adv.status}</span>`;
+    }
+
+    // Live Alert & Action Recommendations
+    const g = data.guidance;
+    if (g) {
+      const lBanner = document.getElementById("liveAlertBanner");
+      if (lBanner) {
+        lBanner.className = `alert-banner alert-${g.severity}`;
+        document.getElementById("liveAlertPill").textContent = g.health_state.replace("_", " ");
+        document.getElementById("liveAlertTitle").textContent = g.headline;
+        document.getElementById("liveAlertSub").textContent = `1h Δ from Lag1: ${g.delta_from_lag1 >= 0 ? "+" : ""}${g.delta_from_lag1.toFixed(3)} · ${g.out_of_band_count} key parameter(s) outside GOOD IQR.`;
+        document.getElementById("liveTrendChip").textContent = `Trend: ${g.trend}`;
+      }
+      const oob = document.getElementById("liveOutOfBandBadge");
+      if (oob) {
+        oob.textContent = `${g.out_of_band_count} off-band`;
+        oob.className = `badge ${g.out_of_band_count === 0 ? "badge-good" : g.severity === "critical" ? "badge-bad" : "badge-warn"}`;
+      }
+      const aList = document.getElementById("liveActionList");
+      if (aList) {
+        aList.innerHTML = (g.actions || []).map((t) => `<li>${t}</li>`).join("");
+      }
+      const wList = document.getElementById("liveWasteList");
+      if (wList) {
+        wList.innerHTML = (g.waste_reduction_tips || []).map((t) => `<li>${t}</li>`).join("");
+      }
+      const pcBody = document.getElementById("liveParamChecksBody");
+      if (pcBody) {
+        pcBody.innerHTML = (g.parameter_checks || [])
+          .map(
+            (c) => `
+            <tr>
+              <td><strong>${c.label}</strong> <span style="color:var(--muted);font-family:var(--mono);font-size:11.5px">(${c.tag})</span></td>
+              <td>${c.priority}</td>
+              <td class="num">${c.current}</td>
+              <td class="num">${c.good_q25} – ${c.good_q75}</td>
+              <td class="num">${c.good_median}</td>
+              <td>${stateBadge(c.status)}</td>
+              <td>${c.adjustment}</td>
+            </tr>`
+          )
+          .join("");
+      }
     }
 
     const contribs = data.top_contributions || [];
@@ -766,6 +865,128 @@ async function submitPrediction(ev, sourceLabel = "") {
 }
 
 // ---------------------------------------------------------------------------
+// Control & Profit Guide Tab + Overview Alert Banner
+// ---------------------------------------------------------------------------
+function renderGuideTable() {
+  const params = (STATE.guide && STATE.guide.parameters) || [];
+  const q = (document.getElementById("guideSearch").value || "").trim().toLowerCase();
+  const cat = document.getElementById("guideCatFilter").value;
+
+  const filtered = params.filter((p) => {
+    if (cat !== "ALL" && p.category !== cat) return false;
+    if (q && !p.label.toLowerCase().includes(q) && !p.tag.toLowerCase().includes(q) && !p.action_when_high.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  document.getElementById("guideParamsBody").innerHTML = filtered
+    .map((p) => {
+      const shiftStr = p.shift_high_vs_good !== null
+        ? `${p.shift_high_vs_good >= 0 ? "+" : ""}${p.shift_high_vs_good}`
+        : "—";
+      const prioCls = p.priority === "High" ? "badge-bad" : p.priority === "Medium" ? "badge-warn" : "badge-neutral";
+      return `
+        <tr>
+          <td><strong>${p.label}</strong></td>
+          <td style="font-family:var(--mono)">${p.tag}</td>
+          <td>${p.category}</td>
+          <td><span class="badge ${prioCls}">${p.priority}</span></td>
+          <td class="num">${p.good_q25 !== null ? `${p.good_q25} – ${p.good_q75}` : "—"}</td>
+          <td class="num"><strong>${p.good_median !== null ? p.good_median : "—"}</strong></td>
+          <td class="num">${p.bad_high_median !== null ? p.bad_high_median : "—"}</td>
+          <td class="num">${shiftStr}</td>
+          <td style="white-space:normal;min-width:260px;max-width:380px">${p.action_when_high}</td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderGuideTab() {
+  const g = STATE.guide;
+  if (!g || !g.summary) {
+    const gBanner = document.getElementById("guideAlertBanner");
+    if (gBanner) {
+      gBanner.className = "alert-banner alert-warn";
+      document.getElementById("guideAlertPill").textContent = "RESTART";
+      document.getElementById("guideAlertTitle").textContent = "Server restart needed to load /api/action-guide";
+      document.getElementById("guideAlertSub").textContent = "Stop the running python3 app.py process, start it again (python3 app.py), and hard-refresh this page.";
+    }
+    const ovBanner = document.getElementById("overviewAlertBanner");
+    if (ovBanner) {
+      ovBanner.className = "alert-banner alert-warn";
+      document.getElementById("ovAlertPill").textContent = "RESTART";
+      document.getElementById("ovAlertTitle").textContent = "Restart python3 app.py to enable live alerts & Action Guide";
+      document.getElementById("ovAlertSub").textContent = "The browser loaded updated UI files, but the running server does not yet serve /api/action-guide.";
+    }
+    return;
+  }
+  const s = g.summary || {};
+  const ls = g.latest_status || {};
+
+  // Update Overview banner
+  const ovBanner = document.getElementById("overviewAlertBanner");
+  if (ovBanner && ls.health_state) {
+    ovBanner.className = `alert-banner alert-${ls.severity}`;
+    document.getElementById("ovAlertPill").textContent = ls.health_state.replace("_", " ");
+    document.getElementById("ovAlertTitle").textContent = ls.headline;
+    document.getElementById("ovAlertSub").textContent = `Latest hour: ${ls.hour} · 1h Δ: ${ls.slope_1h >= 0 ? "+" : ""}${ls.slope_1h} · 3h Δ: ${ls.slope_3h >= 0 ? "+" : ""}${ls.slope_3h}`;
+  }
+
+  // Update Guide tab banner
+  const gBanner = document.getElementById("guideAlertBanner");
+  if (gBanner && ls.health_state) {
+    gBanner.className = `alert-banner alert-${ls.severity}`;
+    document.getElementById("guideAlertPill").textContent = ls.health_state.replace("_", " ");
+    document.getElementById("guideAlertTitle").textContent = ls.headline;
+    document.getElementById("guideAlertSub").textContent = `Latest hour: ${ls.hour} · Predicted next: ${fmt(ls.pred_best, 3)} · 3h Δ: ${ls.slope_3h >= 0 ? "+" : ""}${ls.slope_3h}`;
+    document.getElementById("guideSlopeChip").textContent = `1h Δ: ${ls.slope_1h >= 0 ? "+" : ""}${ls.slope_1h}`;
+  }
+
+  // KPIs
+  document.getElementById("gGoodPct").textContent = `${s.good_pct ?? 0}%`;
+  document.getElementById("gGoodSub").textContent = `${s.good_hours ?? 0} / ${s.total_hours ?? 0} hours in [1.7–2.5]`;
+  document.getElementById("gBadPct").textContent = `${s.bad_pct ?? 0}%`;
+  document.getElementById("gBadSub").textContent = `${s.bad_high_hours ?? 0} high · ${s.bad_low_hours ?? 0} low`;
+  document.getElementById("gGoodTph").textContent = `${s.good_median_prodn_tph ?? "—"}`;
+  document.getElementById("gBadTph").textContent = `${s.bad_high_median_prodn_tph ?? "—"}`;
+  document.getElementById("gTphGap").textContent = `${s.observed_prodn_gap_tph >= 0 ? "+" : ""}${s.observed_prodn_gap_tph ?? 0}`;
+
+  // Playbooks
+  const pb = g.playbooks || {};
+  document.getElementById("pbHighList").innerHTML = (pb.when_going_bad_high || []).map((t) => `<li>${t}</li>`).join("");
+  document.getElementById("pbLowList").innerHTML = (pb.when_going_bad_low || []).map((t) => `<li>${t}</li>`).join("");
+  document.getElementById("pbWasteList").innerHTML = (pb.reduce_wastage || []).map((t) => `<li>${t}</li>`).join("");
+  document.getElementById("pbProfitList").innerHTML = (pb.maximize_profit || []).map((t) => `<li>${t}</li>`).join("");
+
+  // Category dropdown
+  const params = g.parameters || [];
+  const cats = Array.from(new Set(params.map((p) => p.category)));
+  document.getElementById("guideCatFilter").innerHTML =
+    `<option value="ALL">All Categories (${params.length})</option>` +
+    cats.map((c) => `<option value="${c}">${c}</option>`).join("");
+  renderGuideTable();
+
+  const note = document.getElementById("guideDataNote");
+  if (note) note.innerHTML = `<strong>How these bands were computed:</strong> ${g.data_note || ""}`;
+
+  // Recent alert hours
+  const alerts = g.recent_alerts || [];
+  document.getElementById("guideAlertsBody").innerHTML = alerts.length
+    ? alerts
+      .map(
+        (a) => `
+          <tr>
+            <td style="font-family:var(--mono)">${a.hour}</td>
+            <td class="num">${fmt(a.actual_free_acid, 4)}</td>
+            <td class="num">${fmt(a.pred_best, 4)}</td>
+            <td>${stateBadge(a.state)}</td>
+            <td style="white-space:normal">${a.action}</td>
+          </tr>`
+      )
+      .join("")
+    : `<tr><td colspan="5" style="text-align:center;color:var(--muted)">No recent warning or BAD hours found in the last 48 test hours.</td></tr>`;
+}
+
+// ---------------------------------------------------------------------------
 // Retrain
 // ---------------------------------------------------------------------------
 async function retrain() {
@@ -793,11 +1014,16 @@ async function retrain() {
 // Init
 // ---------------------------------------------------------------------------
 document.addEventListener("DOMContentLoaded", () => {
+  setupThemeToggle();
   setupTabs();
   document.getElementById("predSearch").addEventListener("input", renderHourlyTable);
   document.getElementById("predFilter").addEventListener("change", renderHourlyTable);
   document.getElementById("paramSearch").addEventListener("input", renderParametersTable);
   document.getElementById("paramGroupFilter").addEventListener("change", renderParametersTable);
+  document.getElementById("guideSearch").addEventListener("input", renderGuideTable);
+  document.getElementById("guideCatFilter").addEventListener("change", renderGuideTable);
+  document.getElementById("ovOpenGuideBtn").addEventListener("click", () => switchTab("guide"));
+  document.getElementById("guideGoPredictBtn").addEventListener("click", () => switchTab("predict"));
   document.getElementById("predictForm").addEventListener("submit", submitPrediction);
   document.getElementById("resetMediansBtn").addEventListener("click", () => {
     let filled = 0;
