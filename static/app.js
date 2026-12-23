@@ -43,6 +43,7 @@ const TAB_TITLES = {
   hourly: ["Hourly Predictions", "Out-of-fold chronological test predictions from hourly_predictions.csv"],
   metrics: ["Models & Metrics", "Side-by-side Mode A (Soft-Sensor) and Mode B (1-Hour Forecasting) evaluation"],
   parameters: ["Dataset Parameters", "All 34 PI sensor/lab tags, cleaning breakdown, and 22 engineered & lag features"],
+  confusion: ["Confusion Matrix", "Detailed GOOD / BAD classification breakdown and comparison across all 24 models"],
   files: ["Files & Artifacts", "Inspect, preview, and download every file in the project"],
 };
 
@@ -108,6 +109,7 @@ async function loadAll() {
   renderHourlyTable();
   renderMetrics();
   renderParameters();
+  renderConfusionMatrixTab();
   renderFiles();
   buildPredictorForm();
 }
@@ -403,6 +405,106 @@ function renderMetrics() {
   };
   select.onchange = drawCm;
   drawCm();
+}
+
+// ---------------------------------------------------------------------------
+// Dedicated Confusion Matrix Feature Tab
+// ---------------------------------------------------------------------------
+function renderConfusionMatrixTab() {
+  const metrics = STATE.overview.metrics || {};
+  const modeB = metrics.mode_b_forecasting || {};
+  const modeA = metrics.mode_a_soft_sensor || {};
+
+  const rows = [];
+  Object.entries(modeB).forEach(([name, m]) => rows.push({ mode: "B", label: `Mode B · ${name}`, name, m }));
+  Object.entries(modeA).forEach(([name, m]) => rows.push({ mode: "A", label: `Mode A · ${name}`, name, m }));
+  if (!rows.length) return;
+
+  const sel = document.getElementById("cmTabModelSelect");
+  const modeFilter = document.getElementById("cmModeFilter");
+  if (!sel || !modeFilter) return;
+
+  sel.innerHTML = rows.map((r) => `<option value="${r.label}">${r.label}</option>`).join("");
+  const bestB = Object.entries(modeB).reduce((a, b) => (a[1].RMSE <= b[1].RMSE ? a : b));
+  const defaultLabel = bestB ? `Mode B · ${bestB[0]}` : rows[0].label;
+  sel.value = rows.some((r) => r.label === defaultLabel) ? defaultLabel : rows[0].label;
+
+  const drawSelected = () => {
+    const picked = rows.find((r) => r.label === sel.value) || rows[0];
+    const m = picked.m;
+    const tp = m.TP_GOOD || 0, fp = m.FP_GOOD || 0, tn = m.TN_BAD || 0, fn = m.FN_GOOD || 0;
+    const total = tp + fp + tn + fn || 1;
+    const spec = (tn + fp) ? tn / (tn + fp) : 0;
+
+    document.getElementById("cmAcc").textContent = `${((m.Accuracy || 0) * 100).toFixed(1)}%`;
+    document.getElementById("cmModelSub").textContent = picked.name;
+    document.getElementById("cmPrec").textContent = fmt(m.GOOD_Precision, 3);
+    document.getElementById("cmRec").textContent = fmt(m.GOOD_Recall, 3);
+    document.getElementById("cmF1").textContent = fmt(m.GOOD_F1, 3);
+    document.getElementById("cmSpec").textContent = `${(spec * 100).toFixed(1)}%`;
+    document.getElementById("cmErrors").textContent = `${fp + fn} errors / ${total} hours`;
+
+    document.getElementById("cmTabMatrix").innerHTML = `
+      <div class="cm-axis-corner">Actual ↓ / Pred →</div>
+      <div class="cm-col-head">Predicted GOOD</div>
+      <div class="cm-col-head">Predicted BAD</div>
+
+      <div class="cm-row-head">Actual GOOD</div>
+      <div class="cm-cell tp">
+        <div class="cm-label">True Positive (TP)</div>
+        <div class="cm-num">${tp}</div>
+        <div class="cm-sub">${((tp / total) * 100).toFixed(1)}% of test hours</div>
+      </div>
+      <div class="cm-cell fn">
+        <div class="cm-label">False Negative (FN)</div>
+        <div class="cm-num">${fn}</div>
+        <div class="cm-sub">${((fn / total) * 100).toFixed(1)}% · Missed GOOD</div>
+      </div>
+
+      <div class="cm-row-head">Actual BAD</div>
+      <div class="cm-cell fp">
+        <div class="cm-label">False Positive (FP)</div>
+        <div class="cm-num">${fp}</div>
+        <div class="cm-sub">${((fp / total) * 100).toFixed(1)}% · False Alarm</div>
+      </div>
+      <div class="cm-cell tn">
+        <div class="cm-label">True Negative (TN)</div>
+        <div class="cm-num">${tn}</div>
+        <div class="cm-sub">${((tn / total) * 100).toFixed(1)}% of test hours</div>
+      </div>
+    `;
+  };
+
+  const drawTable = () => {
+    const mf = modeFilter.value;
+    const filtered = rows.filter((r) => mf === "ALL" || r.mode === mf);
+    document.getElementById("cmAllTableBody").innerHTML = filtered
+      .map((r) => {
+        const m = r.m;
+        const tp = m.TP_GOOD || 0, fp = m.FP_GOOD || 0, tn = m.TN_BAD || 0, fn = m.FN_GOOD || 0;
+        const spec = (tn + fp) ? tn / (tn + fp) : 0;
+        return `
+          <tr>
+            <td><span class="badge ${r.mode === "B" ? "badge-good" : "badge-neutral"}">Mode ${r.mode}</span></td>
+            <td style="font-family:var(--mono);font-weight:600">${r.name}</td>
+            <td class="num">${tp}</td>
+            <td class="num">${fp}</td>
+            <td class="num">${fn}</td>
+            <td class="num">${tn}</td>
+            <td class="num"><strong>${((m.Accuracy || 0) * 100).toFixed(1)}%</strong></td>
+            <td class="num">${fmt(m.GOOD_Precision, 3)}</td>
+            <td class="num">${fmt(m.GOOD_Recall, 3)}</td>
+            <td class="num">${(spec * 100).toFixed(1)}%</td>
+            <td class="num">${fmt(m.GOOD_F1, 3)}</td>
+          </tr>`;
+      })
+      .join("");
+  };
+
+  sel.onchange = drawSelected;
+  modeFilter.onchange = drawTable;
+  drawSelected();
+  drawTable();
 }
 
 // ---------------------------------------------------------------------------

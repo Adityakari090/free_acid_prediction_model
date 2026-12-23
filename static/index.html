@@ -63,6 +63,16 @@
           </svg>
           Dataset Parameters
         </button>
+        <button class="nav-btn" data-tab="confusion">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round">
+            <rect x="3" y="3" width="8" height="8" rx="1.5" />
+            <rect x="13" y="3" width="8" height="8" rx="1.5" />
+            <rect x="3" y="13" width="8" height="8" rx="1.5" />
+            <rect x="13" y="13" width="8" height="8" rx="1.5" />
+          </svg>
+          Confusion Matrix
+        </button>
         <button class="nav-btn" data-tab="files">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
             stroke-linejoin="round">
@@ -512,7 +522,89 @@
         </div>
       </section>
 
-      <!-- TAB 6: Files & Artifacts -->
+      <!-- TAB 6: Confusion Matrix -->
+      <section id="tab-confusion" class="tab-panel">
+        <div class="kpi-grid" id="cmKpiGrid">
+          <div class="kpi-card">
+            <div class="kpi-label">Accuracy</div>
+            <div class="kpi-value" id="cmAcc">—</div>
+            <div class="kpi-sub" id="cmModelSub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Precision (GOOD)</div>
+            <div class="kpi-value" id="cmPrec">—</div>
+            <div class="kpi-sub">TP / (TP + FP)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Recall (GOOD)</div>
+            <div class="kpi-value" id="cmRec">—</div>
+            <div class="kpi-sub">TP / (TP + FN)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">GOOD F1 Score</div>
+            <div class="kpi-value" id="cmF1">—</div>
+            <div class="kpi-sub">Harmonic mean</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Specificity (BAD)</div>
+            <div class="kpi-value" id="cmSpec">—</div>
+            <div class="kpi-sub" id="cmErrors">— total errors</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>2×2 Confusion Matrix (GOOD [1.7–2.5] vs BAD)</h2>
+              <p class="card-desc">Inspect exact classification counts and rates across all 24 models on the chronological CV test hours.</p>
+            </div>
+            <div class="table-controls">
+              <select id="cmTabModelSelect" class="input"></select>
+            </div>
+          </div>
+          <div class="cm-matrix-wrap">
+            <div class="cm-matrix" id="cmTabMatrix"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>All Models Confusion Matrix Comparison</h2>
+              <p class="card-desc">TP / FP / FN / TN counts with accuracy, precision, recall, specificity, and F1.</p>
+            </div>
+            <div class="table-controls">
+              <select id="cmModeFilter" class="input">
+                <option value="ALL">All Modes (24)</option>
+                <option value="B">Mode B · Forecasting (15)</option>
+                <option value="A">Mode A · Soft-Sensor (9)</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Mode</th>
+                  <th>Model</th>
+                  <th>TP (GOOD)</th>
+                  <th>FP (False GOOD)</th>
+                  <th>FN (Missed GOOD)</th>
+                  <th>TN (BAD)</th>
+                  <th>Accuracy</th>
+                  <th>Precision</th>
+                  <th>Recall</th>
+                  <th>Specificity</th>
+                  <th>F1</th>
+                </tr>
+              </thead>
+              <tbody id="cmAllTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 7: Files & Artifacts -->
       <section id="tab-files" class="tab-panel">
         <div class="card">
           <div class="card-header">
