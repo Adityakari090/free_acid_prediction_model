@@ -86,11 +86,11 @@ function isDarkTheme() {
 }
 
 function applyTheme(theme) {
-  const mode = theme === "dark" ? "dark" : "light";
+  const mode = theme === "light" ? "light" : "dark";
   document.documentElement.dataset.theme = mode;
   try {
     localStorage.setItem("pap02_theme", mode);
-  } catch (_) {}
+  } catch (_) { }
   document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.themeChoice === mode);
   });
@@ -100,10 +100,10 @@ function applyTheme(theme) {
 }
 
 function setupThemeToggle() {
-  let saved = "light";
+  let saved = "dark";
   try {
-    saved = localStorage.getItem("pap02_theme") || "light";
-  } catch (_) {}
+    saved = localStorage.getItem("pap02_theme") || "dark";
+  } catch (_) { }
   applyTheme(saved);
   document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.themeChoice));
@@ -441,9 +441,7 @@ function renderMetrics() {
     .join("");
 }
 
-// ---------------------------------------------------------------------------
-// Dedicated Confusion Matrix Feature Tab
-// ---------------------------------------------------------------------------
+
 function renderConfusionMatrixTab() {
   const metrics = STATE.overview.metrics || {};
   const modeB = metrics.mode_b_forecasting || {};
