@@ -32,9 +32,26 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 METRICS_PATH = os.path.join(BASE_DIR, "metrics_summary.json")
 ARTIFACT_PATH = os.path.join(BASE_DIR, "model_artifact.json")
 PREDICTIONS_PATH = os.path.join(BASE_DIR, "hourly_predictions.csv")
-RAW_DATA_PATH = os.path.join(BASE_DIR, "raw_data.csv")
+RAW_DATA_PATH = os.path.join(BASE_DIR, "PAP2_FREE ACID_DATA(in).csv")
 CLEANED_DATA_PATH = os.path.join(BASE_DIR, "cleaned_data.csv")
 TRAIN_SCRIPT = os.path.join(BASE_DIR, "train_and_predict.py")
+
+PAP2_COL_MAP: Dict[str, str] = {
+    "Rock": "TOTAL-ROCK.PV",
+    "Sulfuric Acid": "FI2801.PV",
+    "Agitator D current": "GD2801D-AI.PV",
+    "LLFC Speed": "GA2801-SI.PV",
+    "Agitator A current": "GD2801A-AI.PV",
+    "LLFC DT": "TDY2806.PV",
+    "Return Acid": "FIC2905.PV",
+    "Reactor B temp": "TI2801B.PV",
+    "Reactor D temp": "TI2801D.PV",
+    "Cake wash flow": "FIC2902.PV",
+    "Filtrate SPG": "FILT-SPG.PV",
+    "Slurry SPG": "SLURRY-SPG.PV",
+    "Free acid": "FREE-ACID.PV",
+}
+SYNTH_START_DT = datetime.datetime(2025, 1, 1, 0, 0, 0)
 
 FILE_CATALOG: List[Dict[str, str]] = [
     {
@@ -62,9 +79,15 @@ FILE_CATALOG: List[Dict[str, str]] = [
         "previewable": "csv",
     },
     {
-        "name": "raw_data.csv",
+        "name": "PAP2_FREE ACID_DATA(in).csv",
         "category": "Dataset",
-        "description": "Merged 1-minute PI sensor dataset (2024-08-27 to 2024-09-30, 50,400 rows).",
+        "description": "PAP-02 Free Acid 1-minute sensor dataset (186,318 rows, 12 process sensors + Free acid target).",
+        "previewable": "csv",
+    },
+    {
+        "name": "raw_data.csv",
+        "category": "Legacy Dataset",
+        "description": "Previous merged 1-minute PI sensor dataset (2024-08-27 to 2024-09-30, 50,400 rows).",
         "previewable": "csv",
     },
     {
@@ -689,7 +712,7 @@ def build_action_recommendations(
 
 
 def get_dataset_parameters() -> Dict[str, Any]:
-    """Compute live summary stats for every raw PI tag in raw_data.csv."""
+    """Compute live summary stats for every raw PI tag in the active dataset."""
     global _PARAMS_CACHE
     if _PARAMS_CACHE is not None:
         return _PARAMS_CACHE
@@ -697,13 +720,14 @@ def get_dataset_parameters() -> Dict[str, Any]:
     cols_vals: Dict[str, List[float]] = defaultdict(list)
     total_rows = 0
     if os.path.exists(RAW_DATA_PATH):
-        with open(RAW_DATA_PATH, "r", encoding="utf-8", newline="") as f:
+        with open(RAW_DATA_PATH, "r", encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
+            raw_fields = list(reader.fieldnames or [])
+            col_map = {c: PAP2_COL_MAP.get(c, c) for c in raw_fields if c != "Date"}
             for row in reader:
                 total_rows += 1
-                for item in PARAMETER_CATALOG:
-                    tag = item["tag"]
-                    raw = (row.get(tag) or "").strip()
+                for raw_c, canon_c in col_map.items():
+                    raw = (row.get(raw_c) or "").strip()
                     if not raw:
                         continue
                     try:
@@ -711,7 +735,7 @@ def get_dataset_parameters() -> Dict[str, Any]:
                     except ValueError:
                         continue
                     if math.isfinite(v):
-                        cols_vals[tag].append(v)
+                        cols_vals[canon_c].append(v)
 
     params_out: List[Dict[str, Any]] = []
     for item in PARAMETER_CATALOG:
@@ -803,17 +827,27 @@ def get_sample_hours() -> List[Dict[str, Any]]:
     target_col = "FREE-ACID.PV"
 
     buckets: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(list))
-    with open(RAW_DATA_PATH, "r", encoding="utf-8", newline="") as f:
+    with open(RAW_DATA_PATH, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
-        all_cols = [c for c in (reader.fieldnames or []) if c != "Date" and c not in dead_cols]
+        raw_fields = list(reader.fieldnames or [])
+        has_date_col = "Date" in raw_fields
+        col_map = {c: PAP2_COL_MAP.get(c, c) for c in raw_fields if c != "Date"}
+        all_cols = [col_map[c] for c in raw_fields if c != "Date" and col_map[c] not in dead_cols]
         sensor_cols = [c for c in all_cols if c != target_col]
+        row_idx = 0
         for row in reader:
-            dt_str = (row.get("Date") or "").strip()
-            if not dt_str:
-                continue
-            hr = dt_str[:13] + ":00:00"
-            for c in all_cols:
-                s = (row.get(c) or "").strip()
+            if has_date_col:
+                dt_str = (row.get("Date") or "").strip()
+                if not dt_str:
+                    continue
+                hr = dt_str[:13] + ":00:00"
+            else:
+                hr = (SYNTH_START_DT + datetime.timedelta(hours=row_idx // 60)).strftime("%Y-%m-%d %H:%M:%S")
+            row_idx += 1
+            for raw_c, canon_c in col_map.items():
+                if canon_c in dead_cols:
+                    continue
+                s = (row.get(raw_c) or "").strip()
                 if not s:
                     continue
                 try:
@@ -822,9 +856,9 @@ def get_sample_hours() -> List[Dict[str, Any]]:
                     continue
                 if math.isnan(v) or math.isinf(v):
                     continue
-                if c in clip_zero and v < 0.0:
+                if canon_c in clip_zero and v < 0.0:
                     v = 0.0
-                buckets[hr][c].append(v)
+                buckets[hr][canon_c].append(v)
 
     hours = sorted(buckets.keys())
     hourly_list: List[Dict[str, Any]] = []

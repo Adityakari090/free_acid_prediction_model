@@ -578,7 +578,7 @@ function renderParametersTable() {
     .join("");
 
   document.getElementById("rawParamsFoot").textContent =
-    `Showing ${filtered.length} of ${raw.length} PI tags from raw_data.csv (${(pm.total_1min_rows || 0).toLocaleString()} 1-minute rows).`;
+    `Showing ${filtered.length} of ${raw.length} PI tags from PAP2_FREE ACID_DATA(in).csv (${(pm.total_1min_rows || 0).toLocaleString()} 1-minute rows).`;
 }
 
 function renderParameters() {
